@@ -7,7 +7,11 @@ import {
   createFieldToken,
   createOtpChallenge,
   rateLimited,
+  rateRecord,
+  rateWait,
   reviewLogin,
+  takeRateSlot,
+  waitClock,
   verifyFieldToken,
 } from "./field-auth";
 import { billedRate, legitimateRates, minimumLineTotal, packCart, unpackCart } from "./field-order-pricing";
@@ -104,6 +108,33 @@ describe("field helpers", () => {
     assert.equal(rateLimited(key, 2, 60_000), false);
     assert.equal(rateLimited(key, 2, 60_000), false);
     assert.equal(rateLimited(key, 2, 60_000), true);
+  });
+
+  it("does not restart the wait when asked again while blocked", () => {
+    const key = `t-${Math.random()}`;
+    assert.equal(rateLimited(key, 2, 60_000, 1_000), false);
+    assert.equal(rateLimited(key, 2, 60_000, 2_000), false);
+    assert.equal(rateLimited(key, 2, 60_000, 30_000), true);
+    assert.equal(rateLimited(key, 2, 60_000, 50_000), true);
+    // The first use drops out of the window at 61s, so one more is allowed then.
+    assert.equal(rateWait(key, 2, 60_000, 50_000), 11_000);
+    assert.equal(rateLimited(key, 2, 60_000, 61_001), false);
+  });
+
+  it("only counts a slot that is kept", () => {
+    const key = `t-${Math.random()}`;
+    const a = takeRateSlot(key, 1, 60_000, 1_000);
+    assert.equal(a.waitMs, 0);
+    a.release();
+    assert.equal(rateWait(key, 1, 60_000, 2_000), 0);
+    rateRecord(key, 2_000);
+    assert.equal(takeRateSlot(key, 1, 60_000, 3_000).waitMs, 59_000);
+  });
+
+  it("shows the wait as a clock", () => {
+    assert.equal(waitClock(150_000), "2:30");
+    assert.equal(waitClock(59_001), "1:00");
+    assert.equal(waitClock(200), "0:01");
   });
 });
 

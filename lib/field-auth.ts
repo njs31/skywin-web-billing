@@ -169,19 +169,76 @@ export function legacyFieldKeyAllowed(): boolean {
 
 const hits = new Map<string, number[]>();
 
-/** True when `key` has been used `max` times within `windowMs`. Records this attempt. */
-export function rateLimited(key: string, max: number, windowMs: number, now = Date.now()): boolean {
+function recentHits(key: string, windowMs: number, now: number): number[] {
   const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
-  recent.push(now);
-  hits.set(key, recent);
+  if (recent.length) hits.set(key, recent);
+  else hits.delete(key);
+  return recent;
+}
+
+function recordHit(key: string, now: number) {
+  hits.set(key, [...(hits.get(key) || []), now]);
   if (hits.size > 5000) {
     // Keep a day of history so daily limits survive the clean-up.
     for (const [k, times] of hits) if (!times.some((t) => now - t < 24 * 60 * 60 * 1000)) hits.delete(k);
   }
-  return recent.length > max;
 }
 
+/**
+ * How long (ms) until `key` may be used again: 0 when it is under `max` uses in `windowMs`.
+ * Records nothing, so asking again while blocked does not push the wait further out.
+ */
+export function rateWait(key: string, max: number, windowMs: number, now = Date.now()): number {
+  const recent = recentHits(key, windowMs, now);
+  if (recent.length < max) return 0;
+  return Math.max(1, recent[recent.length - max] + windowMs - now);
+}
+
+/** Counts one use of `key`. */
+export function rateRecord(key: string, now = Date.now()) {
+  recordHit(key, now);
+}
+
+/**
+ * Checks and counts one use of `key` in a single step. Returns the wait (ms) when blocked, in
+ * which case nothing is counted, and a `release` that un-counts this use (for example when the
+ * code could not be sent after all).
+ */
+export function takeRateSlot(key: string, max: number, windowMs: number, now = Date.now()) {
+  const waitMs = rateWait(key, max, windowMs, now);
+  if (waitMs) return { waitMs, release: () => {} };
+  recordHit(key, now);
+  return {
+    waitMs: 0,
+    release: () => {
+      const times = hits.get(key) || [];
+      const i = times.lastIndexOf(now);
+      if (i >= 0) times.splice(i, 1);
+    },
+  };
+}
+
+/**
+ * True when `key` has been used `max` times within `windowMs`. Records this attempt only when it
+ * is allowed, so retrying while blocked does not restart the wait.
+ */
+export function rateLimited(key: string, max: number, windowMs: number, now = Date.now()): boolean {
+  return takeRateSlot(key, max, windowMs, now).waitMs > 0;
+}
+
+/** "2:30" for a wait in milliseconds, rounded up to the next second. */
+export function waitClock(ms: number): string {
+  const secs = Math.max(1, Math.ceil(ms / 1000));
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The caller's address. nginx sets X-Real-IP to the connecting address, which a phone cannot
+ * fake; the first X-Forwarded-For entry can be anything the caller sends, so it is a fallback.
+ */
 export function clientIp(req: NextRequest | Request): string {
+  const real = (req.headers.get("x-real-ip") || "").trim();
+  if (real) return real;
   const fwd = req.headers.get("x-forwarded-for") || "";
-  return fwd.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+  return fwd.split(",")[0]?.trim() || "unknown";
 }
