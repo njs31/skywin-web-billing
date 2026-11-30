@@ -451,7 +451,9 @@ export async function fieldOfficers() {
       role: users.role,
       access: users.fieldAppAccess,
       createdAt: users.createdAt,
-      farmers: sql<number>`(select count(*)::int from ${customers} where ${customers.assignedOfficerId} = ${users.id})`,
+      // Written out with table names: in a query on one table Drizzle prints bare column names,
+      // so "id" here meant the farmer's own id and every officer showed 0 farmers.
+      farmers: sql<number>`(select count(*)::int from customers c where c.type = 'farmer' and c.assigned_officer_id = "users"."id")`,
     })
     .from(users)
     .where(inArray(users.role, [...FIELD_OFFICER_ROLES]))

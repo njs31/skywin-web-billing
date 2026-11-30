@@ -7,6 +7,7 @@ import { fieldAppUserByPhone, fieldOfficerSeesOwnFarmers } from "@/lib/field-off
 import { farmerAssignment } from "@/lib/field-order-access";
 import {
   assignmentForFarmerPin,
+  countFieldFarmers,
   getFieldFarmer,
   listFieldFarmers,
   normalizePaymentMode,
@@ -51,6 +52,25 @@ export async function GET(req: NextRequest) {
       const farmer = await getFieldFarmer(id, scope.officerId);
       if (who?.role === "farmer" && farmer && !ownPhone(farmer.phone)) return fieldJson({ farmer: null });
       return fieldJson({ farmer });
+    }
+    // The app's Farmers tab: "mine" is the officer's own farmers (fast, on every sign-in);
+    // "all" is the whole directory in pages, downloaded only when the officer asks for it.
+    // Old apps send no scope and keep the behaviour above.
+    const view = who?.role === "farmer" ? null : url.searchParams.get("scope");
+    if (view === "mine" || view === "all") {
+      const viewer = await fieldAppUserByPhone(viewerPhone);
+      if (!viewer) return fieldJson({ farmers: [], total: 0 });
+      if (view === "mine") {
+        const farmers = await listFieldFarmers({ approval: "all", officerId: viewer.id, orderBy: "id" });
+        return fieldJson({ farmers, total: farmers.length });
+      }
+      const page = Math.max(Number(url.searchParams.get("page") || "0") || 0, 0);
+      const pageSize = Math.min(Math.max(Number(url.searchParams.get("pageSize") || "1000") || 1000, 100), 5000);
+      const [farmers, total] = await Promise.all([
+        listFieldFarmers({ approval: "all", orderBy: "id", limit: pageSize, offset: page * pageSize }),
+        page === 0 ? countFieldFarmers({ approval: "all" }) : Promise.resolve(undefined),
+      ]);
+      return fieldJson({ farmers, total, page, pageSize });
     }
     const listed = await listFieldFarmers({
       q: q || phone,

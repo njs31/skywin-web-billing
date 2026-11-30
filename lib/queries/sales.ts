@@ -145,6 +145,7 @@ function mapSaleRow(row: Record<string, unknown>): typeof sales.$inferSelect {
     transporterName: (row.transporter_name as string | null) ?? null,
     soName: (row.so_name as string | null) ?? null,
     externalOrderId: (row.external_order_id as string | null) ?? null,
+    placedByPhone: (row.placed_by_phone as string | null) ?? null,
     eInvoiceRequested: Boolean(row.e_invoice_requested),
     status: (row.status as string | null) ?? "active",
     cancelledAt:

@@ -130,6 +130,8 @@ export async function listFieldFarmers(filter?: {
   officerId?: number;
   limit?: number;
   offset?: number;
+  /** "id" keeps pages stable while farmers are added during a paged download. */
+  orderBy?: "name" | "id";
 }) {
   const conditions = farmerConditions(filter);
   const limit = Math.min(Math.max(filter?.limit ?? 50000, 1), 50000);
@@ -144,7 +146,7 @@ export async function listFieldFarmers(filter?: {
     .from(customers)
     .leftJoin(users, eq(users.id, customers.assignedOfficerId))
     .where(and(...conditions))
-    .orderBy(asc(customers.name), asc(customers.id))
+    .orderBy(...(filter?.orderBy === "id" ? [asc(customers.id)] : [asc(customers.name), asc(customers.id)]))
     .limit(limit)
     .offset(offset);
 

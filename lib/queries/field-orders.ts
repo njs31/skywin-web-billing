@@ -206,6 +206,13 @@ export async function placeFieldOrder(input: FieldOrderIn) {
     return { success: true as const, duplicate: true, orderId, saleId: existing.id, invoiceNo: existing.invoiceNo };
   }
 
+  // Who placed it, by phone: the officer when one ordered for the farmer, else the farmer.
+  // The officer's Orders page lists it even if the farmer later moves to another officer.
+  const placedBy = digitsPhone(input.officerPhone || "") || phone;
+  if (placedBy.length === 10) {
+    await db.update(sales).set({ placedByPhone: placedBy }).where(eq(sales.id, sale.id));
+  }
+
   return {
     success: true as const,
     duplicate: false,
@@ -216,11 +223,38 @@ export async function placeFieldOrder(input: FieldOrderIn) {
 }
 
 /**
+ * An officer's orders, matched by phone as everyone is identified by it: orders for any farmer
+ * whose phone belongs to a farmer assigned to this officer (so a farmer's own orders show even
+ * when saved on a second record with the same number), plus every order the officer placed.
+ */
+function officerOrders(officerId: number, officerTail: string) {
+  const assigned = sql`${sales.customerId} in (
+    select c.id from customers c
+    where c.assigned_officer_id = ${officerId}
+       or (
+         length(right(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g'), 10)) = 10
+         and right(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g'), 10) in (
+           select right(regexp_replace(coalesce(a.phone, ''), '\\D', '', 'g'), 10)
+           from customers a
+           where a.assigned_officer_id = ${officerId}
+         )
+       )
+  )`;
+  return officerTail.length === 10 ? sql`(${assigned} or ${sales.placedByPhone} = ${officerTail})` : assigned;
+}
+
+/**
  * Field app orders, newest first, with their lines and delivery steps.
  * `includeQwicks` (Field dashboard only) adds QwicksApp orders, marked source "qwicks".
  * The app's own order list never includes them.
  */
-export async function listFieldOrders(scope?: { officerId?: number; farmerPhone?: string; includeQwicks?: boolean }) {
+export async function listFieldOrders(scope?: {
+  officerId?: number;
+  /** With officerId: also list orders this officer placed, for any farmer. */
+  officerPhone?: string;
+  farmerPhone?: string;
+  includeQwicks?: boolean;
+}) {
   const farmerTail = scope?.farmerPhone !== undefined ? digitsPhone(scope.farmerPhone) : undefined;
   const narrowed = scope?.officerId !== undefined || farmerTail !== undefined;
   const ordersWhere = scope?.includeQwicks && !narrowed ? or(fieldSaleWhere(), qwicksSaleWhere()) : fieldSaleWhere();
@@ -232,7 +266,7 @@ export async function listFieldOrders(scope?: { officerId?: number; farmerPhone?
         ? sql`${sales.customerId} in (select ${customers.id} from ${customers} where right(regexp_replace(coalesce(${customers.phone}, ''), '\\D', '', 'g'), 10) = ${farmerTail})`
         : sql`false`
       : scope?.officerId !== undefined
-        ? sql`${sales.customerId} in (select ${customers.id} from ${customers} where ${customers.assignedOfficerId} = ${scope.officerId})`
+        ? officerOrders(scope.officerId, digitsPhone(scope.officerPhone || ""))
         : undefined;
   const rows = await db
     .select({

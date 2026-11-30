@@ -73,7 +73,8 @@ export async function GET(req: NextRequest) {
       if (!viewer) return fieldJson({ orders: [], todayCount: 0, todayTotal: 0, monthCount: 0, monthTotal: 0 });
       if (fieldOfficerSeesOwnFarmers(viewer.role)) officerId = viewer.id;
     }
-    const data = await listFieldOrders(officerId ? { officerId } : undefined);
+    // A sales officer sees orders for the farmers they manage and every order they placed.
+    const data = await listFieldOrders(officerId ? { officerId, officerPhone: viewerPhone } : undefined);
     return fieldJson(data);
   } catch (err) {
     return fieldJson(

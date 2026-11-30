@@ -284,6 +284,8 @@ export const sales = pgTable(
     notes: text("notes"),
     /** External order id for idempotent ingestion (QwicksApp etc.). */
     externalOrderId: text("external_order_id"),
+    /** Last 10 digits of the phone that placed a field app order (officer, or the farmer themself). */
+    placedByPhone: text("placed_by_phone"),
     /** Whether an e-invoice / QR was requested for this bill. */
     eInvoiceRequested: boolean("e_invoice_requested").default(false).notNull(),
     /** "active" | "cancelled" — cancelled bills keep their number. */
