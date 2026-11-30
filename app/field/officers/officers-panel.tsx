@@ -12,6 +12,7 @@ import {
 import { Ban, CheckCircle2, Leaf, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { roleLabel } from "@/lib/user-roles";
 import { ExportButton } from "@/components/field/export-button";
+import { AssignFarmers } from "./assign-farmers";
 import { OFFICER_EXPORT_COLUMNS } from "@/lib/field-export-columns";
 import { Badge, EmptyState, MobileCard, Notice, PageHeader, SearchBox, StatCard, StatGrid, buttonClass, inputClass, labelClass, tableClass, tdClass, thClass, theadClass, trClass } from "@/components/field/kit";
 import { useFieldLang, useFieldText } from "@/components/field/lang";
@@ -58,6 +59,7 @@ export function OfficersPanel({ officers }: { officers: OfficerRow[] }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [assigning, setAssigning] = useState<OfficerRow | null>(null);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -174,6 +176,10 @@ export function OfficersPanel({ officers }: { officers: OfficerRow[] }) {
 
   const actions = (officer: OfficerRow, busy: boolean, protectedAccount: boolean, canDelete: boolean) => (
     <div className="flex justify-end gap-2">
+      <button type="button" className={buttonClass("secondary", "sm")} disabled={busy} onClick={() => setAssigning(officer)}>
+        <Leaf className="mr-1 h-3.5 w-3.5" />
+        {o.assignOpen}
+      </button>
       {protectedAccount ? (
         <Badge tone="blue">
           <ShieldCheck className="mr-1 h-3 w-3" />
@@ -194,6 +200,7 @@ export function OfficersPanel({ officers }: { officers: OfficerRow[] }) {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+      {assigning ? <AssignFarmers officer={assigning} onClose={() => setAssigning(null)} /> : null}
       <PageHeader
         title={o.title}
         description={o.subtitle}
@@ -313,7 +320,11 @@ export function OfficersPanel({ officers }: { officers: OfficerRow[] }) {
                         <td className={tdClass}>
                           <Badge tone="grey">{role(officer.role)}</Badge>
                         </td>
-                        <td className={cn(tdClass, "tabular-nums")}>{Number(officer.farmers) || 0}</td>
+                        <td className={cn(tdClass, "tabular-nums")}>
+                          <button type="button" className="font-semibold text-[#2E4A22] underline-offset-2 hover:underline" onClick={() => setAssigning(officer)}>
+                            {Number(officer.farmers) || 0}
+                          </button>
+                        </td>
                         <td className={cn(tdClass, "text-[#5E6B62]")}>
                           {officer.createdAt ? new Date(officer.createdAt).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "—"}
                         </td>

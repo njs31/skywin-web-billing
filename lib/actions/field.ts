@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { customers, fieldDeletionRequests, sales, users } from "@/db/schema";
 import { getCurrentUser, requireAdmin, requireFieldAdmin } from "@/lib/actions/auth";
@@ -458,6 +458,140 @@ export async function fieldOfficers() {
     .from(users)
     .where(inArray(users.role, [...FIELD_OFFICER_ROLES]))
     .orderBy(users.name);
+}
+
+/* ---------- Link farmers to a field officer (Officers page) ---------- */
+
+export type AssignableFarmer = {
+  id: number;
+  name: string;
+  phone: string;
+  village: string;
+  officerId: number | null;
+  officerName: string;
+};
+
+const farmerPhoneTail = sql<string>`right(regexp_replace(coalesce(${customers.phone}, ''), '\\D', '', 'g'), 10)`;
+
+async function assignableFarmers(where: ReturnType<typeof and>, limit: number) {
+  const rows = await db
+    .select({
+      id: customers.id,
+      name: customers.name,
+      phone: customers.phone,
+      village: customers.village,
+      officerId: customers.assignedOfficerId,
+      officerName: users.name,
+    })
+    .from(customers)
+    .leftJoin(users, eq(users.id, customers.assignedOfficerId))
+    .where(where)
+    .orderBy(asc(customers.name), asc(customers.id))
+    .limit(limit);
+  return rows.map(
+    (row): AssignableFarmer => ({
+      id: row.id,
+      name: row.name,
+      phone: row.phone ?? "",
+      village: row.village ?? "",
+      officerId: row.officerId,
+      officerName: row.officerName ?? "",
+    })
+  );
+}
+
+/** The officer's current farmers (no query), or farmers matching a name, phone or village. */
+export async function farmersForAssignment(officerId: number, query: string) {
+  await requireFieldAdmin();
+  const q = query.trim().replace(/[%_]/g, "");
+  if (!q) {
+    return assignableFarmers(and(eq(customers.type, "farmer"), eq(customers.assignedOfficerId, officerId)), 500);
+  }
+  const digits = q.replace(/\D/g, "");
+  const pattern = `%${q}%`;
+  return assignableFarmers(
+    and(
+      eq(customers.type, "farmer"),
+      or(
+        ilike(customers.name, pattern),
+        ilike(customers.village, pattern),
+        digits.length >= 3 ? sql`${farmerPhoneTail} like ${`%${digits}%`}` : sql`false`
+      )
+    ),
+    60
+  );
+}
+
+async function fieldOfficerById(officerId: number) {
+  const [officer] = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(eq(users.id, officerId), inArray(users.role, [...FIELD_OFFICER_ROLES])))
+    .limit(1);
+  return officer ?? null;
+}
+
+/** Links farmers to an officer, moving them from any other officer. */
+export async function assignFarmersToOfficer(officerId: number, farmerIds: number[]) {
+  const admin = await requireFieldAdmin();
+  const ids = [...new Set(farmerIds.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!ids.length) return { ok: false as const, error: "Pick at least one farmer." };
+  const officer = await fieldOfficerById(officerId);
+  if (!officer) return { ok: false as const, error: "Officer not found." };
+  const moved = await db
+    .update(customers)
+    .set({ assignedOfficerId: officer.id, fieldOfficerName: officer.name })
+    .where(and(eq(customers.type, "farmer"), inArray(customers.id, ids)))
+    .returning({ id: customers.id });
+  await recordActivity({
+    action: "field.farmers_assigned",
+    message: `${admin.name} assigned ${moved.length} farmer${moved.length === 1 ? "" : "s"} to ${officer.name}`,
+    entityType: "user",
+    entityId: officer.id,
+  }).catch(() => undefined);
+  touchField(["/field/officers", "/field/farmers"]);
+  return { ok: true as const, count: moved.length };
+}
+
+/** Links every farmer whose mobile is in the pasted text (any separators) to the officer. */
+export async function assignFarmersByPhones(officerId: number, text: string) {
+  await requireFieldAdmin();
+  const phones = [...new Set((text.match(/\d[\d\s-]{8,}\d/g) ?? []).map((raw) => raw.replace(/\D/g, "").slice(-10)))].filter(
+    (phone) => phone.length === 10
+  );
+  if (!phones.length) return { ok: false as const, error: "No 10-digit mobile numbers found." };
+  const found = await db
+    .select({ id: customers.id, phone: farmerPhoneTail })
+    .from(customers)
+    .where(and(eq(customers.type, "farmer"), inArray(farmerPhoneTail, phones)));
+  const known = new Set(found.map((row) => row.phone));
+  const missing = phones.filter((phone) => !known.has(phone));
+  if (!found.length) return { ok: false as const, error: "None of these numbers belong to a farmer.", missing };
+  const res = await assignFarmersToOfficer(
+    officerId,
+    found.map((row) => row.id)
+  );
+  if (!res.ok) return { ...res, missing };
+  return { ok: true as const, count: res.count, missing };
+}
+
+/** Removes farmers from their officer (they stay in the directory, unassigned). */
+export async function unassignFarmers(farmerIds: number[]) {
+  const admin = await requireFieldAdmin();
+  const ids = [...new Set(farmerIds.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!ids.length) return { ok: false as const, error: "Pick at least one farmer." };
+  const cleared = await db
+    .update(customers)
+    .set({ assignedOfficerId: null, fieldOfficerName: null })
+    .where(and(eq(customers.type, "farmer"), inArray(customers.id, ids)))
+    .returning({ id: customers.id });
+  await recordActivity({
+    action: "field.farmers_unassigned",
+    message: `${admin.name} removed ${cleared.length} farmer${cleared.length === 1 ? "" : "s"} from their officer`,
+    entityType: "customer",
+  }).catch(() => undefined);
+  touchField(["/field/officers", "/field/farmers"]);
+  return { ok: true as const, count: cleared.length };
 }
 
 export async function setFieldOfficerAccess(id: number, access: boolean) {
