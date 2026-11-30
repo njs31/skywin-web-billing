@@ -691,6 +691,18 @@ export async function fieldBroadcastsPage() {
 }
 
 /** Sends a notification to every Field app user (farmers and officers). */
+/** Dashboard Notifications: fills the Tamil heading and message from the English ones. */
+export async function translateBroadcastToTamil(input: { titleEn: string; bodyEn: string }) {
+  await requireFieldAdmin();
+  try {
+    const { translateEnglishToTamil } = await import("@/lib/google-translate");
+    const [titleTa, bodyTa] = await translateEnglishToTamil([input.titleEn.slice(0, 500), input.bodyEn.slice(0, 4000)]);
+    return { ok: true as const, titleTa, bodyTa };
+  } catch (err) {
+    return { ok: false as const, error: err instanceof Error ? err.message : "Translation failed" };
+  }
+}
+
 export async function sendFieldBroadcast(input: BroadcastInput) {
   const user = await requireFieldAdmin();
   const name = user.name.trim() || user.phone;

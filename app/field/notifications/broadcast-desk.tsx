@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BellRing, ImagePlus, Link2, Megaphone, PlayCircle, Send, Smartphone, Trash2 } from "lucide-react";
+import { BellRing, ImagePlus, Languages, Link2, Megaphone, PlayCircle, Send, Smartphone, Trash2 } from "lucide-react";
 import type { FieldBroadcast } from "@/db/schema";
-import { sendFieldBroadcast } from "@/lib/actions/field";
+import { sendFieldBroadcast, translateBroadcastToTamil } from "@/lib/actions/field";
 import { BROADCAST_LIMITS, broadcastText, checkBroadcast, pushPreview, youtubeVideoId } from "@/lib/field-broadcast-rules";
 import { Badge, Notice, PageHeader, StatCard, StatGrid, buttonClass, inputClass, labelClass } from "@/components/field/kit";
 import { Modal } from "@/components/field/modal";
@@ -33,6 +33,7 @@ export function BroadcastDesk({ sent, audience }: { sent: FieldBroadcast[]; audi
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState("");
   const [previewLang, setPreviewLang] = useState<"en" | "ta">("en");
+  const [translating, setTranslating] = useState(false);
   const [pending, start] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -70,13 +71,42 @@ export function BroadcastDesk({ sent, audience }: { sent: FieldBroadcast[]; audi
     }
   }
 
-  function review() {
+  /** Fills the Tamil fields from the English. Returns false when it could not. */
+  async function translate(askFirst: boolean) {
+    if (!titleEn.trim()) return false;
+    if (askFirst && (titleTa.trim() || bodyTa.trim()) && !window.confirm(n.translateReplace)) return false;
+    setTranslating(true);
+    try {
+      const res = await translateBroadcastToTamil({ titleEn, bodyEn });
+      if (!res.ok) {
+        setErrors([fmt(n.translateFailed, { error: res.error })]);
+        return false;
+      }
+      setTitleTa(res.titleTa);
+      setBodyTa(res.bodyTa);
+      setPreviewLang("ta");
+      return true;
+    } finally {
+      setTranslating(false);
+    }
+  }
+
+  async function review() {
     setDone("");
     if (check.errors.length) {
       setErrors(check.errors);
       return;
     }
     setErrors([]);
+    // English only: translate first, so the admin sees and confirms the Tamil before sending.
+    if (!titleTa.trim() && !bodyTa.trim()) {
+      const ok = await translate(false);
+      if (ok) {
+        // Re-check with the Tamil filled in (lengths), then confirm on the next render.
+        setTimeout(() => setConfirm(true), 0);
+        return;
+      }
+    }
     setConfirm(true);
   }
 
@@ -139,7 +169,7 @@ export function BroadcastDesk({ sent, audience }: { sent: FieldBroadcast[]; audi
           className="space-y-5 rounded-2xl border border-[#1E3317]/10 bg-white p-5 shadow-sm"
           onSubmit={(e) => {
             e.preventDefault();
-            review();
+            void review();
           }}
         >
           <fieldset className="grid gap-4 sm:grid-cols-2">
@@ -180,7 +210,12 @@ export function BroadcastDesk({ sent, audience }: { sent: FieldBroadcast[]; audi
               </div>
               <textarea id="bc-body-ta" lang="ta" rows={5} value={bodyTa} onChange={(e) => setBodyTa(e.target.value)} className={cn(inputClass, "h-auto py-2")} />
             </div>
-            <p className="text-xs text-[#5E6B62] sm:col-span-2">{n.langHelp}</p>
+            <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-[#5E6B62]">{n.langHelp}</p>
+              <button type="button" className={buttonClass("secondary", "sm")} disabled={translating || pending || !titleEn.trim()} onClick={() => void translate(true)}>
+                <Languages aria-hidden /> {translating ? n.translating : n.translate}
+              </button>
+            </div>
           </fieldset>
 
           <fieldset className="space-y-4 border-t border-[#1E3317]/8 pt-5">
@@ -320,9 +355,20 @@ export function BroadcastDesk({ sent, audience }: { sent: FieldBroadcast[]; audi
       {confirm ? (
         <Modal title={n.confirmTitle} description={fmt(n.confirmBody, { n: audience.devices.toLocaleString("en-IN") })} onClose={() => setConfirm(false)} busy={pending} closeLabel={t.common.close}>
           <div className="space-y-4">
-            <div className="rounded-xl border border-[#1E3317]/10 p-3 text-sm">
-              <p className="font-bold text-[#1E3317]">{check.value.titleEn}</p>
-              {check.value.titleTa ? <p className="text-[#3E5E2F]" lang="ta">{check.value.titleTa}</p> : null}
+            <div className="space-y-3 rounded-xl border border-[#1E3317]/10 p-3 text-sm">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5E6B62]">{n.previewEn}</p>
+                <p className="font-bold text-[#1E3317]">{check.value.titleEn}</p>
+                {check.value.bodyEn ? <p className="mt-1 whitespace-pre-line text-[#3A3D39]">{check.value.bodyEn}</p> : null}
+              </div>
+              {check.value.titleTa || check.value.bodyTa ? (
+                <div className="border-t border-[#1E3317]/8 pt-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5E6B62]">{n.previewTa}</p>
+                  {check.value.titleTa ? <p className="font-bold text-[#1E3317]" lang="ta">{check.value.titleTa}</p> : null}
+                  {check.value.bodyTa ? <p className="mt-1 whitespace-pre-line text-[#3A3D39]" lang="ta">{check.value.bodyTa}</p> : null}
+                  <p className="mt-2 text-xs text-[#5E6B62]">{n.checkTamil}</p>
+                </div>
+              ) : null}
             </div>
             <p className="text-xs text-[#8A5A00]">{n.cantUndo}</p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

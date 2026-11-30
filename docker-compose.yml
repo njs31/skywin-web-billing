@@ -32,6 +32,9 @@ services:
       - "3000:3000"
     env_file:
       - .env.production
+    volumes:
+      # Field app over-the-air updates, published by `npm run ota` in the app repo (read-only here).
+      - /var/www/cdn/app-updates:/app-updates:ro
     depends_on:
       postgres:
         condition: service_healthy
