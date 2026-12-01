@@ -88,6 +88,8 @@ export type FieldOrderIn = {
   items: FieldOrderLineIn[];
   /** GST-inclusive delivery charge the server priced; billed as lines at the goods' GST rates. */
   shippingAmount?: number;
+  /** Delivery the customer picked, e.g. "Standard Delivery (1 to 2 Days)" (apps from Dec 2026). */
+  deliveryLabel?: string;
 };
 
 export async function placeFieldOrder(input: FieldOrderIn) {
@@ -146,6 +148,7 @@ export async function placeFieldOrder(input: FieldOrderIn) {
     input.deliveryDate ? `Deliver ${input.deliveryDate}` : null,
     input.placedGps ? `GPS ${input.placedGps}` : null,
     input.razorpayPaymentId ? `Razorpay ${input.razorpayPaymentId}` : null,
+    input.deliveryLabel ? `Delivery: ${input.deliveryLabel.slice(0, 60)}` : null,
     input.note || null,
   ]
     .filter(Boolean)

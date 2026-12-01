@@ -310,13 +310,22 @@ export async function fieldProductsPage(filter?: {
   page?: number;
 }) {
   await requireFieldAdmin();
-  const [stats, categories, list, visibility] = await Promise.all([
+  const { getProductTypes } = await import("@/lib/field-product-types");
+  const { typesInUse } = await import("@/lib/field-product-type-rules");
+  const [stats, categories, list, visibility, types] = await Promise.all([
     fieldProductStats(),
     fieldProductCategories(),
     listFieldProductsPage(filter),
     fieldProductVisibilityCounts(),
+    getProductTypes(),
   ]);
-  return { stats: { ...stats, hidden: visibility.hidden }, categories, ...list };
+  return {
+    stats: { ...stats, hidden: visibility.hidden },
+    categories,
+    ...list,
+    rows: list.rows.map((row) => ({ ...row, productType: types.get(row.productId) ?? "" })),
+    typeOptions: typesInUse(types),
+  };
 }
 
 /** Product details → In app switch: off hides the product from farmers and officers in the app. */
@@ -334,6 +343,25 @@ export async function setFieldProductVisible(productId: number, visible: boolean
   }).catch(() => undefined);
   touchField(["/field/products", `/field/products/${productId}`]);
   return { productId, visible };
+}
+
+/** Product details → Type (Raja, 1 Dec 2026): the label the app's type filter uses. "" clears it. */
+export async function setFieldProductType(productId: number, type: string) {
+  const user = await requireFieldAdmin();
+  if (!Number.isInteger(productId) || productId <= 0) throw new Error("Unknown product.");
+  const { cleanProductType } = await import("@/lib/field-product-type-rules");
+  const { setProductTypes } = await import("@/lib/field-product-types");
+  const clean = cleanProductType(type);
+  await setProductTypes([{ productId, type: clean }]);
+  const name = user.name.trim() || user.phone;
+  await recordActivity({
+    action: "product.update",
+    message: clean ? `${name} set product #${productId} type to ${clean}` : `${name} cleared product #${productId} type`,
+    entityType: "product",
+    entityId: productId,
+    actor: { id: user.id, name },
+  }).catch(() => undefined);
+  return { productId, type: clean };
 }
 
 /** Farmers → Export to Excel: the farmers matching the page's search. */
@@ -971,3 +999,60 @@ export async function moveFieldBannerAction(id: number, direction: string) {
   await moveFieldBanner(Number(id), moveDirection(direction));
   revalidatePath("/field/banners");
 }
+
+// ---- Delivery options and allowed PIN codes (Raja, 27 Nov and 1 Dec 2026) ------------------------
+
+async function requireDeliveryManager() {
+  const user = await requireFieldAdmin();
+  if (!canManageBanners(user.role)) throw new Error("Only admins and managers can change delivery settings.");
+  return user;
+}
+
+export async function fieldDeliveryPage() {
+  const user = await requireFieldAdmin();
+  const { getAllowedPins, getDeliverySettings } = await import("@/lib/field-delivery-settings");
+  const [delivery, pins] = await Promise.all([getDeliverySettings(), getAllowedPins()]);
+  return { canEdit: canManageBanners(user.role), delivery, pins };
+}
+
+export async function saveFieldDeliveryOptions(input: {
+  standardEnabled: boolean;
+  standardLabel: string;
+  standardFee: string;
+  expressLabel: string;
+}) {
+  const user = await requireDeliveryManager();
+  const { checkDeliverySettings } = await import("@/lib/field-delivery-rules");
+  const { saveDeliverySettings } = await import("@/lib/field-delivery-settings");
+  const { value, errors } = checkDeliverySettings(input);
+  if (errors.length) throw new Error(errors.join(" "));
+  await saveDeliverySettings(value);
+  const name = user.name.trim() || user.phone;
+  await recordActivity({
+    action: "field.delivery",
+    message: `${name} set app delivery: Standard ${value.standardEnabled ? `on, ${value.standardFee === 0 ? "FREE" : `₹${value.standardFee}`}` : "off"}`,
+    actor: { id: user.id, name },
+  }).catch(() => undefined);
+  revalidatePath("/field/delivery");
+  return value;
+}
+
+export async function saveFieldAllowedPins(input: { enabled: boolean; pinsText: string }) {
+  const user = await requireDeliveryManager();
+  const { pinsFromText } = await import("@/lib/field-delivery-rules");
+  const { saveAllowedPins } = await import("@/lib/field-delivery-settings");
+  const pins = pinsFromText(input.pinsText).slice(0, 5000);
+  if (input.enabled && pins.length === 0) {
+    throw new Error("Add at least one 6-digit PIN code before switching the allowed list on.");
+  }
+  await saveAllowedPins({ enabled: !!input.enabled, pins });
+  const name = user.name.trim() || user.phone;
+  await recordActivity({
+    action: "field.delivery",
+    message: `${name} ${input.enabled ? "switched on" : "switched off"} allowed delivery PINs (${pins.length} PINs)`,
+    actor: { id: user.id, name },
+  }).catch(() => undefined);
+  revalidatePath("/field/delivery");
+  return { enabled: !!input.enabled, pins };
+}
+
