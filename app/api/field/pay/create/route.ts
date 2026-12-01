@@ -9,6 +9,8 @@ import { makeUpiQr } from "@/lib/field-upi-qr-make";
 import { placeStockHolds, releaseHolds } from "@/lib/stock-holds";
 import { quoteOrderShipping } from "@/lib/field-shipping";
 import { productsHiddenInApp } from "@/lib/field-listed";
+import { pinBlockedMessage } from "@/lib/field-delivery-settings";
+import { deliveryOptionFrom, missingOfficerOrderFields } from "@/lib/field-delivery-rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +43,10 @@ export async function POST(req: NextRequest) {
       shipPin?: string;
       /** Officer collecting in person: also make the UPI QR (Razorpay QR Codes API) in this reply. */
       upiQr?: boolean;
+      /** "standard" or "express" (apps from Dec 2026); older apps send none and pay Express. */
+      deliveryOption?: string;
+      /** Delivery address (apps from Dec 2026), checked for officer orders. */
+      shipAddress?: string;
     };
     const rupees = Number(body.amount);
     if (!Number.isFinite(rupees) || rupees < 1) return fieldJson({ error: "Invalid amount" }, 400);
@@ -55,9 +61,23 @@ export async function POST(req: NextRequest) {
     const notYours = await officerMayServeFarmer(who, farmerPhone);
     if (notYours) return fieldJson({ error: notYours }, 409);
 
+    // An officer ordering for a farmer must give the farmer's name, mobile, address and PIN.
+    if (who && who.role !== "farmer") {
+      const missing = missingOfficerOrderFields({
+        farmerName: body.farmerName,
+        farmerPhone,
+        shipPin: body.shipPin,
+        shipAddress: body.shipAddress,
+      });
+      if (missing.length) {
+        return fieldJson({ error: `Fill in the farmer's ${missing.join(", ")} before taking payment.`, missing }, 400);
+      }
+    }
+    const deliveryOption = deliveryOptionFrom(body.deliveryOption);
+
     let cart: string | null = null;
     let holdExpiresAt: string | null = null;
-    let shipping: { amount: number; pin: string } | null = null;
+    let shipping: { amount: number; pin: string; label: string | null } | null = null;
     if (items.length) {
       // Products switched off in the app (Product details → In app) can't be bought any more,
       // even from a cart filled before the switch.
@@ -83,9 +103,14 @@ export async function POST(req: NextRequest) {
       const priced = await priceFieldLines(items);
       const shipPin = String(body.shipPin || "").replace(/\D/g, "").slice(0, 6);
       if (shipPin.length === 6) {
+        // Only PINs on the dashboard's allowed list may order (when that list is switched on).
+        const blocked = await pinBlockedMessage(shipPin);
+        if (blocked) return fieldJson({ error: blocked, pinNotAllowed: true }, 400);
         // Older apps don't send the PIN; they keep paying the delivery they were quoted.
-        const quote = await quoteOrderShipping(shipPin, priced.lines);
-        shipping = { amount: quote.amount, pin: quote.pin };
+        const quote = await quoteOrderShipping(shipPin, priced.lines, deliveryOption);
+        shipping = { amount: quote.amount, pin: quote.pin, label: quote.label };
+      } else if (deliveryOption) {
+        return fieldJson({ error: "A 6-digit delivery PIN is required." }, 400);
       }
       // Reward points are not redeemed in the app (nothing deducts them), so the full price is due.
       const minimum = Math.max(1, priced.minimumTotal + (shipping?.amount ?? 0));
@@ -123,6 +148,7 @@ export async function POST(req: NextRequest) {
       ...(who && who.role !== "farmer" ? { officerPhone: who.phone } : {}),
       ...(cart ? { cart } : {}),
       ...(shipping ? { ship: String(shipping.amount), pin: shipping.pin } : {}),
+      ...(shipping?.label ? { shipLabel: shipping.label.slice(0, 60) } : {}),
     };
     const amountPaise = Math.round(rupees * 100);
     const startedAt = Date.now();

@@ -117,6 +117,7 @@ export async function POST(req: NextRequest) {
         notes.ship != null && notes.ship !== "" && Number.isFinite(Number(notes.ship))
           ? Number(notes.ship)
           : (await shippingOnRazorpayOrder(pricedOrderId))?.amount ?? 0,
+      deliveryLabel: notes.shipLabel ? String(notes.shipLabel) : undefined,
     });
     if (!result.duplicate) {
       console.warn("[field/pay/webhook] created sale the app did not save", { orderId, saleId: result.saleId });

@@ -115,6 +115,7 @@ export async function POST(req: NextRequest) {
     const paymentId = body.razorpayPaymentId ? String(body.razorpayPaymentId) : "";
     let paidAmount = Number(body.paidAmount ?? body.total) || 0;
     let shippingAmount = 0;
+    let deliveryLabel = "";
     if (paymentId) {
       const payment = (await getRazorpayPayment(paymentId)) as { amount?: number; status?: string; order_id?: string };
       // Paid by scanning the officer's UPI QR: the payment is not on the Razorpay order the app
@@ -143,6 +144,7 @@ export async function POST(req: NextRequest) {
           (!who || upiQrOwnedBy(notes, who));
         if (!ok) return fieldJson({ success: false, error: "Payment does not match this order." }, 400);
         pricedOrderId = notes.rzpOrder;
+        deliveryLabel = String(notes.shipLabel || "");
         const ship = Number(notes.ship);
         qrShipping = notes.ship != null && Number.isFinite(ship) && ship >= 0 ? ship : notes.rzpOrder ? null : 0;
       } else if (body.razorpayOrderId && payment.order_id && payment.order_id !== String(body.razorpayOrderId)) {
@@ -158,7 +160,13 @@ export async function POST(req: NextRequest) {
         phone: farmerPhone.replace(/\D/g, "").slice(-10),
       };
       // Delivery the server priced at payment start goes on the invoice.
-      shippingAmount = qrShipping ?? (await shippingOnRazorpayOrder(pricedOrderId))?.amount ?? 0;
+      if (qrShipping != null) {
+        shippingAmount = qrShipping;
+      } else {
+        const onOrder = await shippingOnRazorpayOrder(pricedOrderId);
+        shippingAmount = onOrder?.amount ?? 0;
+        deliveryLabel = deliveryLabel || onOrder?.label || "";
+      }
       // Reward points are not redeemed in the app (nothing deducts them), so the full price is due.
       if (paidAmount + 1 < priced.minimumTotal + shippingAmount) {
         console.error("[field/orders] underpaid", { orderId: body.orderId, paymentId, paidAmount, minimum: priced.minimumTotal + shippingAmount });
@@ -182,6 +190,7 @@ export async function POST(req: NextRequest) {
       razorpayOrderId: body.razorpayOrderId ? String(body.razorpayOrderId) : undefined,
       items: priced.lines,
       shippingAmount,
+      deliveryLabel: deliveryLabel || undefined,
     });
     if (!result.duplicate) {
       void notifyNewOrder(result.saleId, paidAmount, who?.phone);
