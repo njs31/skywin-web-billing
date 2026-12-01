@@ -84,7 +84,26 @@ export function isSalesManager(role: string | null | undefined) {
 }
 
 export function salesManagerMayOpen(pathname: string) {
-  return pathname === "/field/team" || pathname.startsWith("/field/team/");
+  return pathname === "/field/team" || pathname.startsWith("/field/team/") || isCallbacksPath(pathname);
+}
+
+/** "Request a callback" from the Field app: every SkyWin staff role may see and answer them. */
+export const CALLBACK_ROLES = [
+  "admin",
+  "regional_manager",
+  "manager",
+  "sales_manager",
+  "sales_officer",
+  "store_manager",
+  "cashier",
+] as const satisfies readonly UserRole[];
+
+export function canHandleCallbacks(role: string | null | undefined) {
+  return !!role && (CALLBACK_ROLES as readonly string[]).includes(role);
+}
+
+export function isCallbacksPath(pathname: string) {
+  return pathname === "/field/callbacks" || pathname.startsWith("/field/callbacks/");
 }
 
 export function roleLabel(role: string): string {

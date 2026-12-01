@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { saveFieldProductDetail } from "@/lib/actions/field";
+import { saveFieldProductDetail, translateProductDetailToTamil } from "@/lib/actions/field";
 import type { FieldProductDetailInput, FieldProductTamil } from "@/lib/queries/field-product-details";
 
 const EMPTY_TA: FieldProductTamil = {
@@ -16,7 +16,7 @@ const EMPTY_TA: FieldProductTamil = {
   instructions: "",
 };
 import { fieldDetailGaps, fieldDetailHasPhoto, formatGst, formatInr, formatQty, httpUrlError, orderQtyPairError } from "@/lib/field-product-rules";
-import { CheckCircle2, CircleAlert, ImageOff, Plus, Smartphone, Trash2 } from "lucide-react";
+import { CheckCircle2, CircleAlert, ImageOff, Languages, Plus, Smartphone, Trash2 } from "lucide-react";
 import { ImagePicker } from "./image-picker";
 import { Badge, Notice, PageHeader, buttonClass, inputClass, labelClass } from "@/components/field/kit";
 import { useFieldLang, useFieldText } from "@/components/field/lang";
@@ -75,6 +75,8 @@ export function ProductDetailForm({
   const [qtyError, setQtyError] = useState("");
   const [videoError, setVideoError] = useState("");
   const [discard, setDiscard] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translateNote, setTranslateNote] = useState<{ tone: "green" | "red" | "amber"; text: string } | null>(null);
   const [f, setF] = useState(initial);
   const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
   const snapshot = JSON.stringify(f);
@@ -113,14 +115,50 @@ export function ProductDetailForm({
     setSaved(false);
     start(async () => {
       try {
-        await saveFieldProductDetail(productId, f);
-        setBaseline(JSON.stringify(f));
+        const result = await saveFieldProductDetail(productId, f);
+        const next = result?.ta ? { ...f, ta: result.ta } : f;
+        setF(next);
+        setBaseline(JSON.stringify(next));
         setSaved(true);
         router.refresh();
       } catch (err) {
         setError(err instanceof Error ? err.message : d.saveFailed);
       }
     });
+  }
+
+  async function translateTamil() {
+    const keys = ["displayName", "activeIngredient", "packSizes", "headline", "description", "antidote", "instructions"] as const;
+    const english = Object.fromEntries(keys.map((key) => [key, String(f[key] ?? "")])) as Record<(typeof keys)[number], string>;
+    if (!keys.some((key) => english[key].trim())) {
+      setTranslateNote({ tone: "amber", text: d.translateNothing });
+      return;
+    }
+    const filled = keys.some((key) => ta[key].trim() && english[key].trim());
+    const replace = filled ? window.confirm(d.translateReplaceAll) : true;
+    setTranslating(true);
+    setTranslateNote(null);
+    try {
+      const result = await translateProductDetailToTamil(english);
+      if (!result.ok) {
+        setTranslateNote({ tone: "red", text: result.error });
+        return;
+      }
+      setF((prev) => {
+        const current = prev.ta ?? EMPTY_TA;
+        const next = { ...current };
+        for (const key of keys) {
+          if (!result.ta[key]) continue;
+          if (replace || !current[key].trim()) next[key] = result.ta[key];
+        }
+        return { ...prev, ta: next };
+      });
+      setTranslateNote({ tone: "green", text: d.translatedAll });
+    } catch (err) {
+      setTranslateNote({ tone: "red", text: err instanceof Error ? err.message : t.common.somethingWrong });
+    } finally {
+      setTranslating(false);
+    }
   }
 
   const gapName = (gap: string) => (gap === "description" ? t.products.gapDescription : gap === "ingredient or usage" ? t.products.gapUsage : gap);
@@ -310,8 +348,20 @@ export function ProductDetailForm({
 
           <section className={section} aria-labelledby="tamil-heading">
             <div className="mb-3">
-              <h2 id="tamil-heading" className={h2}>{d.tamilTitle}</h2>
-              <p className="mt-1 text-xs text-[#5E6B62]">{d.tamilHelp}</p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 id="tamil-heading" className={h2}>{d.tamilTitle}</h2>
+                  <p className="mt-1 text-xs text-[#5E6B62]">{d.tamilHelp} {d.translateOnSave}</p>
+                </div>
+                <button type="button" className={buttonClass("secondary", "sm")} onClick={() => void translateTamil()} disabled={translating || pending}>
+                  <Languages aria-hidden /> {translating ? d.translatingAll : d.translateAll}
+                </button>
+              </div>
+              {translateNote ? (
+                <div className="mt-3">
+                  <Notice tone={translateNote.tone}>{translateNote.text}</Notice>
+                </div>
+              ) : null}
             </div>
             <div className="grid gap-4 sm:grid-cols-2" lang="ta">
               <div>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { couponFromNotes, couponOnRazorpayOrder } from "@/lib/field-coupons";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { placeFieldOrder } from "@/lib/queries/field-orders";
 import { priceFieldLines, unpackCart } from "@/lib/field-order-pricing";
@@ -118,6 +119,7 @@ export async function POST(req: NextRequest) {
           ? Number(notes.ship)
           : (await shippingOnRazorpayOrder(pricedOrderId))?.amount ?? 0,
       deliveryLabel: notes.shipLabel ? String(notes.shipLabel) : undefined,
+      coupon: couponFromNotes(notes) ?? (await couponOnRazorpayOrder(pricedOrderId)),
     });
     if (!result.duplicate) {
       console.warn("[field/pay/webhook] created sale the app did not save", { orderId, saleId: result.saleId });

@@ -10,6 +10,7 @@ import { getFieldCatalogTree } from "@/lib/queries/field-catalog";
 import { fieldImageUrl } from "@/lib/queries/field-product-details";
 import { heldTotals } from "@/lib/stock-holds";
 import { getProductTypes } from "@/lib/field-product-types";
+import { variantsForProducts } from "@/lib/field-variants";
 import { listDiscountedOffers, listProductBatchesByIds, searchProductBatches, type ProductBatchSearchResult } from "@/lib/queries/products";
 
 export const runtime = "nodejs";
@@ -52,10 +53,13 @@ export async function GET(req: NextRequest) {
     const held = await heldTotals([...new Set(rows.map((row) => row.productId))]);
     // Type set on the Field dashboard (the app filters a subcategory by it); null when not set.
     const types = await getProductTypes();
+    // Size group (apps from Dec 2026 show one card with size buttons); null when not grouped.
+    const variants = await variantsForProducts(rows.map((row) => row.productId));
     return fieldJson({
       products: rows.map((row) => ({
         ...lessHeld(toFieldBatch(row, images.get(row.productId) ?? null, shipping.get(row.productId), offers), row, held),
         productType: types.get(row.productId) ?? null,
+        variant: variants.get(row.productId) ?? null,
       })),
     });
   } catch (err) {

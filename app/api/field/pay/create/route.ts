@@ -11,6 +11,7 @@ import { quoteOrderShipping } from "@/lib/field-shipping";
 import { productsHiddenInApp } from "@/lib/field-listed";
 import { pinBlockedMessage } from "@/lib/field-delivery-settings";
 import { deliveryOptionFrom, missingOfficerOrderFields } from "@/lib/field-delivery-rules";
+import { priceCoupon } from "@/lib/field-coupons";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +48,8 @@ export async function POST(req: NextRequest) {
       deliveryOption?: string;
       /** Delivery address (apps from Dec 2026), checked for officer orders. */
       shipAddress?: string;
+      /** Coupon code from the cart (apps from Dec 2026); priced again here, never trusted. */
+      couponCode?: string;
     };
     const rupees = Number(body.amount);
     if (!Number.isFinite(rupees) || rupees < 1) return fieldJson({ error: "Invalid amount" }, 400);
@@ -78,6 +81,7 @@ export async function POST(req: NextRequest) {
     let cart: string | null = null;
     let holdExpiresAt: string | null = null;
     let shipping: { amount: number; pin: string; label: string | null } | null = null;
+    let coupon: { code: string; discount: number } | null = null;
     if (items.length) {
       // Products switched off in the app (Product details → In app) can't be bought any more,
       // even from a cart filled before the switch.
@@ -112,8 +116,16 @@ export async function POST(req: NextRequest) {
       } else if (deliveryOption) {
         return fieldJson({ error: "A 6-digit delivery PIN is required." }, 400);
       }
-      // Reward points are not redeemed in the app (nothing deducts them), so the full price is due.
-      const minimum = Math.max(1, priced.minimumTotal + (shipping?.amount ?? 0));
+      if (body.couponCode && String(body.couponCode).trim()) {
+        const priceOf = await priceCoupon(String(body.couponCode), priced.lines, farmerPhone);
+        if (!priceOf.ok) {
+          return fieldJson({ error: `Coupon: ${priceOf.error} Remove it in the cart and try again.`, couponInvalid: true }, 400);
+        }
+        coupon = { code: priceOf.coupon.code, discount: priceOf.discount };
+      }
+      // Reward points are not redeemed in the app (nothing deducts them), so the full price
+      // (less any coupon) is due.
+      const minimum = Math.max(1, priced.minimumTotal + (shipping?.amount ?? 0) - (coupon?.discount ?? 0));
       if (rupees + 1 < minimum) {
         return fieldJson(
           { error: "The order total or delivery charge changed. Go back to the cart, check the total and try again." },
@@ -149,6 +161,7 @@ export async function POST(req: NextRequest) {
       ...(cart ? { cart } : {}),
       ...(shipping ? { ship: String(shipping.amount), pin: shipping.pin } : {}),
       ...(shipping?.label ? { shipLabel: shipping.label.slice(0, 60) } : {}),
+      ...(coupon ? { coupon: coupon.code, couponOff: String(coupon.discount) } : {}),
     };
     const amountPaise = Math.round(rupees * 100);
     const startedAt = Date.now();

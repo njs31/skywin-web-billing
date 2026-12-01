@@ -1208,6 +1208,93 @@ export const orderNotifications = pgTable(
   })
 );
 
+/** Coupon codes for Field app carts (Raja, 1 Dec 2026). Rules: lib/field-coupon-rules.ts. */
+export const fieldCoupons = pgTable("field_coupons", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull(),
+  label: text("label").notNull(),
+  kind: text("kind").notNull().default("percent"), // percent | flat
+  value: numeric("value", { precision: 12, scale: 2 }).notNull().default("0"),
+  minCart: numeric("min_cart", { precision: 12, scale: 2 }).notNull().default("0"),
+  maxDiscount: numeric("max_discount", { precision: 12, scale: 2 }),
+  /** Field category slugs whose products the coupon applies to. */
+  categorySlugs: text("category_slugs").array().notNull().default(sql`'{}'::text[]`),
+  startsAt: timestamp("starts_at"),
+  endsAt: timestamp("ends_at"),
+  maxUses: integer("max_uses"),
+  oncePerCustomer: boolean("once_per_customer").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const fieldCouponRedemptions = pgTable("field_coupon_redemptions", {
+  id: serial("id").primaryKey(),
+  couponId: integer("coupon_id")
+    .notNull()
+    .references(() => fieldCoupons.id, { onDelete: "cascade" }),
+  orderId: text("order_id").notNull(),
+  phone: text("phone"),
+  discount: numeric("discount", { precision: 12, scale: 2 }).notNull().default("0"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+/** Sizes of one product sold as separate products, shown as one card in the app. */
+export const fieldVariantGroups = pgTable("field_variant_groups", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  option1Name: text("option1_name").notNull().default("Pack size"),
+  option2Name: text("option2_name"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const fieldVariantMembers = pgTable("field_variant_members", {
+  id: serial("id").primaryKey(),
+  groupId: integer("group_id")
+    .notNull()
+    .references(() => fieldVariantGroups.id, { onDelete: "cascade" }),
+  productId: integer("product_id")
+    .notNull()
+    .references(() => products.id, { onDelete: "cascade" }),
+  value1: text("value1").notNull().default(""),
+  value2: text("value2"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** "Request a callback" from the Field app home screen. */
+export const fieldCallbackRequests = pgTable(
+  "field_callback_requests",
+  {
+    id: serial("id").primaryKey(),
+    phone: text("phone").notNull(),
+    name: text("name"),
+    role: text("role").notNull().default("farmer"),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    message: text("message"),
+    status: text("status").notNull().default("new"), // new | contacted | later | not_reachable | resolved
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    statusIdx: index("field_callback_requests_status_idx").on(table.status),
+    phoneIdx: index("field_callback_requests_phone_idx").on(table.phone),
+  })
+);
+
+export const fieldCallbackNotes = pgTable("field_callback_notes", {
+  id: serial("id").primaryKey(),
+  requestId: integer("request_id")
+    .notNull()
+    .references(() => fieldCallbackRequests.id, { onDelete: "cascade" }),
+  authorId: integer("author_id"),
+  authorName: text("author_name"),
+  note: text("note"),
+  statusAfter: text("status_after"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export type ShippingSetting = typeof shippingSettings.$inferSelect;
 export type ShippingRate = typeof shippingRates.$inferSelect;
 export type OrderCheckpoint = typeof orderCheckpoints.$inferSelect;

@@ -388,10 +388,49 @@ export async function fieldProductDetail(productId: number) {
   return getFieldProductDetail(productId);
 }
 
+/** English product text → Tamil (Google Translate), for the Tamil section of the detail form. */
+export async function translateProductDetailToTamil(en: Record<(typeof PRODUCT_TA_KEYS)[number], string>) {
+  await requireFieldAdmin();
+  try {
+    const { translateEnglishToTamil } = await import("@/lib/google-translate");
+    const out = await translateEnglishToTamil(PRODUCT_TA_KEYS.map((key) => String(en[key] ?? "").slice(0, 4000)));
+    return { ok: true as const, ta: Object.fromEntries(PRODUCT_TA_KEYS.map((key, i) => [key, out[i] ?? ""])) as Record<(typeof PRODUCT_TA_KEYS)[number], string> };
+  } catch (err) {
+    return { ok: false as const, error: err instanceof Error ? err.message : "Translation failed" };
+  }
+}
+
+const PRODUCT_TA_KEYS = ["displayName", "activeIngredient", "packSizes", "headline", "description", "antidote", "instructions"] as const;
+/** Filled in on save when left blank: the description section (names and doses stay as typed). */
+const AUTO_TA_KEYS = ["headline", "description", "antidote", "instructions"] as const;
+
+/** Blank Tamil description fields get a Google translation of the English (skipped quietly without a key). */
+async function fillBlankTamil(input: FieldProductDetailInput): Promise<FieldProductDetailInput> {
+  if (!input.ta) return input;
+  const ta = input.ta;
+  const missing = AUTO_TA_KEYS.filter((key) => !ta[key]?.trim() && String(input[key] ?? "").trim());
+  if (!missing.length || !process.env.GOOGLE_TRANSLATE_API_KEY?.trim()) return input;
+  try {
+    const { translateEnglishToTamil } = await import("@/lib/google-translate");
+    const out = await translateEnglishToTamil(missing.map((key) => String(input[key]).slice(0, 4000)));
+    const filled = { ...ta };
+    missing.forEach((key, i) => {
+      if (out[i]) filled[key] = out[i];
+    });
+    return { ...input, ta: filled };
+  } catch (err) {
+    console.warn("[field] Tamil auto-translate on save failed:", err instanceof Error ? err.message : err);
+    return input;
+  }
+}
+
 export async function saveFieldProductDetail(productId: number, input: FieldProductDetailInput) {
   await requireFieldAdmin();
+  input = await fillBlankTamil(input);
   await upsertFieldProductDetail(productId, input);
   touchField(["/field/products", `/field/products/${productId}`]);
+  // The form shows any Tamil that was filled in for it.
+  return { ta: input.ta ?? null };
 }
 
 export async function fieldFarmersList(filter?: {

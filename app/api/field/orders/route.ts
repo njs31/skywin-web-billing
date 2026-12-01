@@ -10,6 +10,7 @@ import { upiQrOwnedBy } from "@/lib/field-upi-qr";
 import { notifyLater, peopleForSale, pushCopy } from "@/lib/field-push";
 import { refundUnfillableOrder, STOCK_UNAVAILABLE } from "@/lib/stock-holds";
 import { shippingOnRazorpayOrder } from "@/lib/field-shipping";
+import { couponFromNotes, couponOnRazorpayOrder } from "@/lib/field-coupons";
 
 /** The farmer hears about an order someone placed for them; their officer hears about every new order. */
 async function notifyNewOrder(saleId: number, amount: number, placedBy: string | undefined) {
@@ -116,6 +117,7 @@ export async function POST(req: NextRequest) {
     let paidAmount = Number(body.paidAmount ?? body.total) || 0;
     let shippingAmount = 0;
     let deliveryLabel = "";
+    let coupon: { code: string; discount: number } | null = null;
     if (paymentId) {
       const payment = (await getRazorpayPayment(paymentId)) as { amount?: number; status?: string; order_id?: string };
       // Paid by scanning the officer's UPI QR: the payment is not on the Razorpay order the app
@@ -145,6 +147,7 @@ export async function POST(req: NextRequest) {
         if (!ok) return fieldJson({ success: false, error: "Payment does not match this order." }, 400);
         pricedOrderId = notes.rzpOrder;
         deliveryLabel = String(notes.shipLabel || "");
+        coupon = couponFromNotes(notes);
         const ship = Number(notes.ship);
         qrShipping = notes.ship != null && Number.isFinite(ship) && ship >= 0 ? ship : notes.rzpOrder ? null : 0;
       } else if (body.razorpayOrderId && payment.order_id && payment.order_id !== String(body.razorpayOrderId)) {
@@ -167,9 +170,13 @@ export async function POST(req: NextRequest) {
         shippingAmount = onOrder?.amount ?? 0;
         deliveryLabel = deliveryLabel || onOrder?.label || "";
       }
-      // Reward points are not redeemed in the app (nothing deducts them), so the full price is due.
-      if (paidAmount + 1 < priced.minimumTotal + shippingAmount) {
-        console.error("[field/orders] underpaid", { orderId: body.orderId, paymentId, paidAmount, minimum: priced.minimumTotal + shippingAmount });
+      // The coupon the server priced at payment start rides on the Razorpay order (or its QR).
+      if (!coupon) coupon = await couponOnRazorpayOrder(pricedOrderId);
+      // Reward points are not redeemed in the app (nothing deducts them), so the full price
+      // (less the coupon) is due.
+      const due = priced.minimumTotal + shippingAmount - (coupon?.discount ?? 0);
+      if (paidAmount + 1 < due) {
+        console.error("[field/orders] underpaid", { orderId: body.orderId, paymentId, paidAmount, minimum: due });
         return fieldJson({ success: false, error: "The payment is less than the order total. SkyWin will refund it." }, 402);
       }
     } else if (who || !legacyFieldKeyAllowed()) {
@@ -191,6 +198,7 @@ export async function POST(req: NextRequest) {
       items: priced.lines,
       shippingAmount,
       deliveryLabel: deliveryLabel || undefined,
+      coupon,
     });
     if (!result.duplicate) {
       void notifyNewOrder(result.saleId, paidAmount, who?.phone);

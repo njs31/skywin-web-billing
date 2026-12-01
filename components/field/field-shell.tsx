@@ -18,7 +18,7 @@ import {
   UserX,
   Users,
   X,
-  Megaphone, Images, Truck } from "lucide-react";
+  Megaphone, Images, Truck, TicketPercent, Layers, PhoneCall } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldText } from "@/lib/field-i18n";
 import { LangToggle, useFieldText } from "@/components/field/lang";
@@ -30,16 +30,26 @@ const NAV: NavItem[] = [
   { href: "/field/catalog", key: "catalog", icon: Package },
   { href: "/field/banners", key: "banners", icon: Images },
   { href: "/field/delivery", key: "delivery", icon: Truck },
+  { href: "/field/coupons", key: "coupons", icon: TicketPercent },
+  { href: "/field/variants", key: "variants", icon: Layers },
   { href: "/field/products", key: "products", icon: FileText },
   { href: "/field/farmers", key: "farmers", icon: Leaf },
   { href: "/field/recommendations", key: "recommendations", icon: Sparkles },
   { href: "/field/officers", key: "officers", icon: Users },
   { href: "/field/orders", key: "orders", icon: ClipboardList },
+  { href: "/field/callbacks", key: "callbacks", icon: PhoneCall },
   { href: "/field/notifications", key: "notifications", icon: Megaphone },
   { href: "/field/deletions", key: "deletions", icon: UserX },
 ];
-const TEAM_NAV: NavItem[] = [{ href: "/field/team", key: "team", icon: Users }];
-const OFFICER_NAV: NavItem[] = [{ href: "/field/recommendations", key: "recommendations", icon: Sparkles }];
+const TEAM_NAV: NavItem[] = [
+  { href: "/field/team", key: "team", icon: Users },
+  { href: "/field/callbacks", key: "callbacks", icon: PhoneCall },
+];
+const CALLBACKS_NAV: NavItem[] = [{ href: "/field/callbacks", key: "callbacks", icon: PhoneCall }];
+const OFFICER_NAV: NavItem[] = [
+  { href: "/field/recommendations", key: "recommendations", icon: Sparkles },
+  { href: "/field/callbacks", key: "callbacks", icon: PhoneCall },
+];
 
 function active(pathname: string, href: string) {
   if (href === "/field") return pathname === "/field";
@@ -55,21 +65,23 @@ export function FieldShell({
   billingHref = "/",
   teamOnly = false,
   recommendationsOnly = false,
+  callbacksOnly = false,
   userName = "",
 }: {
   children: React.ReactNode;
   billingHref?: string;
   teamOnly?: boolean;
   recommendationsOnly?: boolean;
+  callbacksOnly?: boolean;
   userName?: string;
 }) {
   const t = useFieldText();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
-  const nav = teamOnly ? TEAM_NAV : recommendationsOnly ? OFFICER_NAV : NAV;
-  const signOutOnly = teamOnly || recommendationsOnly;
-  const role = teamOnly ? t.nav.salesOfficer : recommendationsOnly ? t.nav.fieldOfficer : t.nav.admin;
+  const nav = teamOnly ? TEAM_NAV : recommendationsOnly ? OFFICER_NAV : callbacksOnly ? CALLBACKS_NAV : NAV;
+  const signOutOnly = teamOnly || recommendationsOnly || callbacksOnly;
+  const role = teamOnly ? t.nav.salesOfficer : recommendationsOnly ? t.nav.fieldOfficer : callbacksOnly ? t.nav.callbacks : t.nav.admin;
 
   // Close the phone menu on navigation (adjusting state while rendering) and with Escape.
   const [shownPath, setShownPath] = useState(pathname);

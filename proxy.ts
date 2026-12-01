@@ -9,7 +9,7 @@ import {
   type SessionPayload,
 } from "@/lib/session";
 import { liveSessionRole } from "@/lib/session-user";
-import { canManageField, isSalesManager, matrixCanAccessPath, salesManagerMayOpen } from "@/lib/user-roles";
+import { canHandleCallbacks, canManageField, isCallbacksPath, isSalesManager, matrixCanAccessPath, salesManagerMayOpen } from "@/lib/user-roles";
 import { BILLING_HOST, BILLING_ORIGIN, FIELD_ORIGIN, SHIPPING_ORIGIN, isFieldHost, isShippingHost } from "@/lib/site-hosts";
 import { ssoStartUrl } from "@/lib/sso";
 
@@ -161,13 +161,18 @@ async function route(request: NextRequest, session: SessionPayload | null) {
       return NextResponse.next();
     }
     if (session.role === "sales_officer") {
-      // Field officers may use only Recommendations on the field site.
-      if (pathname === "/field/recommendations" || pathname.startsWith("/field/recommendations/")) {
+      // Field officers may use only Recommendations and callback requests on the field site.
+      if (pathname === "/field/recommendations" || pathname.startsWith("/field/recommendations/") || isCallbacksPath(pathname)) {
         return NextResponse.next();
       }
       return NextResponse.redirect(new URL("/field/recommendations", request.url));
     }
     if (!canManageField(session.role)) {
+      // Store managers and cashiers may answer callback requests, and nothing else here.
+      if (canHandleCallbacks(session.role)) {
+        if (isCallbacksPath(pathname)) return NextResponse.next();
+        return NextResponse.redirect(new URL("/field/callbacks", request.url));
+      }
       return NextResponse.redirect(BILLING_ORIGIN);
     }
     if (pathname !== "/field" && !pathname.startsWith("/field/")) {
@@ -233,6 +238,7 @@ async function route(request: NextRequest, session: SessionPayload | null) {
       const officerRecommendations =
         role === "sales_officer" &&
         (pathname === "/field/recommendations" || pathname.startsWith("/field/recommendations/"));
+      if (isCallbacksPath(pathname) && canHandleCallbacks(role)) return NextResponse.next();
       if (role !== "regional_manager" && !officerRecommendations) {
         return NextResponse.redirect(new URL("/", request.url));
       }

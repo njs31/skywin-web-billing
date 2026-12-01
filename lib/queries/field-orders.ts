@@ -6,6 +6,8 @@ import { activeSale, createSale, istDayRange } from "@/lib/queries/sales";
 import { getBatchBillingRate } from "@/lib/gst";
 import { toNumber } from "@/lib/utils";
 import { shippingInvoiceLines } from "@/lib/field-shipping";
+import { couponForBilling, recordRedemption } from "@/lib/field-coupons";
+import { splitCouponDiscount } from "@/lib/field-coupon-rules";
 
 export const FIELD_ORDER_PREFIXES = ["SW-", "FO-"] as const;
 
@@ -90,6 +92,8 @@ export type FieldOrderIn = {
   shippingAmount?: number;
   /** Delivery the customer picked, e.g. "Standard Delivery (1 to 2 Days)" (apps from Dec 2026). */
   deliveryLabel?: string;
+  /** Coupon the customer paid with (priced by the server at payment start); GST-inclusive rupees. */
+  coupon?: { code: string; discount: number } | null;
 };
 
 export async function placeFieldOrder(input: FieldOrderIn) {
@@ -149,10 +153,28 @@ export async function placeFieldOrder(input: FieldOrderIn) {
     input.placedGps ? `GPS ${input.placedGps}` : null,
     input.razorpayPaymentId ? `Razorpay ${input.razorpayPaymentId}` : null,
     input.deliveryLabel ? `Delivery: ${input.deliveryLabel.slice(0, 60)}` : null,
+    input.coupon ? `Coupon ${input.coupon.code} −₹${input.coupon.discount}` : null,
     input.note || null,
   ]
     .filter(Boolean)
     .join(" · ");
+
+  const goods = input.items.map((item) => {
+    const p = byId.get(item.productId);
+    if (!p) throw new Error(`Product ${item.productId} not found`);
+    const rate =
+      item.rate && item.rate > 0
+        ? item.rate
+        : getBatchBillingRate(
+            { saleRate: p.saleRate, batchSaleRate: null },
+            "retail"
+          );
+    return { productId: item.productId, qty: item.qty, rate, gstRate: item.gstRate ?? toNumber(p.gstRate), batchId: item.batchId ?? null };
+  });
+  // A coupon comes off the products in its categories, as a before-GST amount on each line.
+  const couponInfo = input.coupon ? await couponForBilling(input.coupon.code, productIds) : null;
+  const couponOff =
+    input.coupon && couponInfo ? splitCouponDiscount(input.coupon.discount, goods, couponInfo.eligible) : goods.map(() => 0);
 
   let sale: { id: number; invoiceNo: string };
   try {
@@ -167,26 +189,15 @@ export async function placeFieldOrder(input: FieldOrderIn) {
       deliveryNote: input.deliveryDate || undefined,
       destination: input.placedGps || undefined,
       externalOrderId: orderId,
-      items: [...input.items.map((item) => {
-        const p = byId.get(item.productId);
-        if (!p) throw new Error(`Product ${item.productId} not found`);
-        const rate =
-          item.rate && item.rate > 0
-            ? item.rate
-            : getBatchBillingRate(
-                { saleRate: p.saleRate, batchSaleRate: null },
-                "retail"
-              );
-        return {
-          productId: item.productId,
-          qty: item.qty,
-          rate,
-          gstRate: item.gstRate ?? toNumber(p.gstRate),
-          discountType: "percent" as const,
-          discountValue: 0,
-          batchId: item.batchId ?? null,
-        };
-      }),
+      items: [...goods.map((line, i) => ({
+        productId: line.productId,
+        qty: line.qty,
+        rate: line.rate,
+        gstRate: line.gstRate,
+        discountType: couponOff[i] > 0 ? ("value" as const) : ("percent" as const),
+        discountValue: couponOff[i] > 0 ? couponOff[i] : 0,
+        batchId: line.batchId,
+      })),
       // Delivery charge as invoice lines at the goods' GST rates.
       ...shippingInvoiceLines(
         input.shippingAmount ?? 0,
@@ -207,6 +218,12 @@ export async function placeFieldOrder(input: FieldOrderIn) {
       .limit(1);
     if (!existing) throw err;
     return { success: true as const, duplicate: true, orderId, saleId: existing.id, invoiceNo: existing.invoiceNo };
+  }
+
+  if (input.coupon && couponInfo?.coupon) {
+    await recordRedemption({ couponId: couponInfo.coupon.id, orderId, phone, discount: input.coupon.discount }).catch((err) =>
+      console.error("[field-orders] could not record coupon use", orderId, err)
+    );
   }
 
   // Who placed it, by phone: the officer when one ordered for the farmer, else the farmer.
