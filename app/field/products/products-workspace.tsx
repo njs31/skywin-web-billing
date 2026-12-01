@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, CircleAlert, Download, FolderTree, ImageOff, Package, Pencil, Upload } from "lucide-react";
-import { exportFieldProducts, fieldProductsPage, setFieldProductVisible } from "@/lib/actions/field";
+import { exportFieldProducts, fieldProductsPage, setFieldProductType, setFieldProductVisible } from "@/lib/actions/field";
+import { SHEET_PRODUCT_TYPES } from "@/lib/field-product-type-list";
 import { PRODUCT_SHEET_COLUMNS } from "@/lib/field-product-sheet";
 import { downloadExcel, todayStamp } from "@/components/field/excel";
 import { ProductImportDialog } from "./product-import";
@@ -35,6 +36,8 @@ type ProductRow = {
   sub: string;
   gaps: string[];
   updatedAt: string | null;
+  /** Type for the app's type filter ("" = none). */
+  productType?: string;
 };
 
 type PageData = {
@@ -44,6 +47,7 @@ type PageData = {
   total: number;
   page: number;
   pageSize: number;
+  typeOptions?: string[];
 };
 
 type Status = "all" | "needs" | "complete";
@@ -70,6 +74,8 @@ export function ProductsWorkspace({ initial }: { initial: PageData }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
+  const [typeOptions, setTypeOptions] = useState<string[]>(initial.typeOptions ?? []);
+  const typeSuggestions = [...new Set([...typeOptions, ...SHEET_PRODUCT_TYPES])].sort((a, b) => a.localeCompare(b));
   const request = useRef(0);
   const first = useRef(true);
 
@@ -86,6 +92,7 @@ export function ProductsWorkspace({ initial }: { initial: PageData }) {
         setPage(result.page);
         setPageSize(result.pageSize);
         setStats(result.stats);
+        if (result.typeOptions) setTypeOptions(result.typeOptions);
       } catch (err) {
         if (token !== request.current) return;
         setError(err instanceof Error ? err.message : p.loadFailed);
@@ -127,6 +134,24 @@ export function ProductsWorkspace({ initial }: { initial: PageData }) {
       setError(err instanceof Error ? err.message : p.switchFailed);
     } finally {
       setSwitching(null);
+    }
+  }
+
+  async function saveType(row: ProductRow, next: string) {
+    const before = row.productType ?? "";
+    const typed = next.replace(/\s+/g, " ").trim().toUpperCase().slice(0, 40);
+    if (typed === before) return;
+    setError("");
+    setNotice("");
+    setRows((list) => list.map((r) => (r.productId === row.productId ? { ...r, productType: typed } : r)));
+    try {
+      const saved = await setFieldProductType(row.productId, typed);
+      setRows((list) => list.map((r) => (r.productId === row.productId ? { ...r, productType: saved.type } : r)));
+      if (saved.type) setTypeOptions((list) => (list.includes(saved.type) ? list : [...list, saved.type].sort((a, b) => a.localeCompare(b))));
+      setNotice(saved.type ? fmt(p.typeSaved, { name: row.name, type: saved.type }) : fmt(p.typeCleared, { name: row.name }));
+    } catch (err) {
+      setRows((list) => list.map((r) => (r.productId === row.productId ? { ...r, productType: before } : r)));
+      setError(err instanceof Error ? err.message : p.typeFailed);
     }
   }
 
@@ -174,6 +199,11 @@ export function ProductsWorkspace({ initial }: { initial: PageData }) {
         }
       />
       {importing ? <ProductImportDialog onClose={() => setImporting(false)} onDone={reload} /> : null}
+      <datalist id="field-product-types">
+        {typeSuggestions.map((type) => (
+          <option key={type} value={type} />
+        ))}
+      </datalist>
 
       <StatGrid>
         <StatCard icon={<Package />} label={p.statActive} value={stats.total.toLocaleString("en-IN")} sub={p.statActiveSub} />
@@ -339,6 +369,17 @@ export function ProductsWorkspace({ initial }: { initial: PageData }) {
                         {row.minOrderQty || row.maxOrderQty ? `${formatQty(row.minOrderQty)}–${formatQty(row.maxOrderQty)}` : "—"}
                       </Fact>
                       {row.brand ? <Fact label={p.brand}>{row.brand}</Fact> : null}
+                      <div className="col-span-3 min-w-0">
+                        <label htmlFor={`type-${row.productId}`} className="text-[10px] font-semibold uppercase tracking-wide text-[#5E6B62]">
+                          {p.type}
+                        </label>
+                        <TypeInput
+                          id={`type-${row.productId}`}
+                          value={row.productType ?? ""}
+                          placeholder={p.typePh}
+                          onSave={(next) => void saveType(row, next)}
+                        />
+                      </div>
                     </dl>
 
                     <div className="flex flex-wrap items-center justify-between gap-3 sm:col-start-2 lg:col-start-auto lg:flex-col lg:items-end">
@@ -412,6 +453,32 @@ function ProductTitle({
         )}
       </div>
     </div>
+  );
+}
+
+/** Type box: saves when it loses focus or on Enter; Escape puts the saved value back. */
+function TypeInput({ id, value, placeholder, onSave }: { id: string; value: string; placeholder: string; onSave: (next: string) => void }) {
+  const [text, setText] = useState(value);
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    setText(value);
+  }
+  return (
+    <input
+      id={id}
+      list="field-product-types"
+      value={text}
+      maxLength={40}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => onSave(text)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Escape") setText(value);
+      }}
+      className={cn(inputClass, "mt-0.5 h-9 w-full uppercase")}
+    />
   );
 }
 

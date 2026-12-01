@@ -9,6 +9,7 @@ import { catalogProductIdsForQuery } from "@/lib/field-catalog-match";
 import { getFieldCatalogTree } from "@/lib/queries/field-catalog";
 import { fieldImageUrl } from "@/lib/queries/field-product-details";
 import { heldTotals } from "@/lib/stock-holds";
+import { getProductTypes } from "@/lib/field-product-types";
 import { listDiscountedOffers, listProductBatchesByIds, searchProductBatches, type ProductBatchSearchResult } from "@/lib/queries/products";
 
 export const runtime = "nodejs";
@@ -49,10 +50,13 @@ export async function GET(req: NextRequest) {
     const shipping = await productShipping(rows.map((row) => row.productId));
     // Units other customers are paying for right now are not on offer.
     const held = await heldTotals([...new Set(rows.map((row) => row.productId))]);
+    // Type set on the Field dashboard (the app filters a subcategory by it); null when not set.
+    const types = await getProductTypes();
     return fieldJson({
-      products: rows.map((row) =>
-        lessHeld(toFieldBatch(row, images.get(row.productId) ?? null, shipping.get(row.productId), offers), row, held)
-      ),
+      products: rows.map((row) => ({
+        ...lessHeld(toFieldBatch(row, images.get(row.productId) ?? null, shipping.get(row.productId), offers), row, held),
+        productType: types.get(row.productId) ?? null,
+      })),
     });
   } catch (err) {
     return fieldJson(
