@@ -11,6 +11,8 @@ import { calculateManualShippingRate, getShippingProvider } from "@/lib/delivery
 import { quoteDelhivery } from "@/lib/delivery/delhivery";
 import { splitShippingByGst } from "@/lib/delivery/rate-engine";
 import { getRazorpayOrder } from "@/lib/payments/razorpay";
+import { getDeliverySettings } from "@/lib/field-delivery-settings";
+import { deliveryChoices, type DeliveryOptionId } from "@/lib/field-delivery-rules";
 
 /** Services Accounting Code for courier services. */
 export const SHIPPING_SAC = "996812";
@@ -55,10 +57,37 @@ export async function quoteFieldDelivery(pin: string, grams: number) {
   };
 }
 
-export async function quoteOrderShipping(pin: string, items: Array<{ productId: number; qty: number }>) {
+/**
+ * Standard (flat fee, when switched on) and Express (the live rate above) for one order.
+ * Express can fail (PIN not served); that error goes back to the app as before.
+ */
+export async function quoteFieldDeliveryChoices(pin: string, grams: number) {
+  const [express, settings] = await Promise.all([quoteFieldDelivery(pin, grams), getDeliverySettings()]);
+  return { express, choices: deliveryChoices(settings, { amount: express.amount, transitDays: express.transitDays }) };
+}
+
+/**
+ * The delivery charge the server puts on an order. `option` is what the customer picked; apps
+ * from before Dec 2026 send none and keep paying the rate they were shown (Express).
+ * Standard switched off on the dashboard meanwhile → refused, so the customer sees the new price.
+ */
+export async function quoteOrderShipping(
+  pin: string,
+  items: Array<{ productId: number; qty: number }>,
+  option: DeliveryOptionId | null = null
+) {
+  if (option === "standard") {
+    const settings = await getDeliverySettings();
+    if (!settings.standardEnabled) {
+      throw new Error("Standard Delivery is not available right now. Go back and pick another delivery option.");
+    }
+    const clean = String(pin).replace(/\D/g, "").slice(0, 6);
+    return { amount: settings.standardFee, pin: clean, zone: "Standard", grams: 0, provider: "standard" as const, option, label: settings.standardLabel };
+  }
   const grams = await chargeableGramsForItems(items);
   const quote = await quoteFieldDelivery(pin, grams || 100);
-  return { amount: quote.amount, pin: quote.pin, zone: quote.zone, grams: quote.weightGrams, provider: quote.provider };
+  const label = option === "express" ? (await getDeliverySettings()).expressLabel : null;
+  return { amount: quote.amount, pin: quote.pin, zone: quote.zone, grams: quote.weightGrams, provider: quote.provider, option, label };
 }
 
 /** Delivery charge and PIN the server priced for a Razorpay order, if it priced one. */
@@ -69,7 +98,7 @@ export async function shippingOnRazorpayOrder(razorpayOrderId: string | null | u
     const notes = order.notes && !Array.isArray(order.notes) ? order.notes : {};
     const amount = Number(notes.ship);
     if (!Number.isFinite(amount) || amount < 0 || notes.ship == null) return null;
-    return { amount, pin: String(notes.pin || "") };
+    return { amount, pin: String(notes.pin || ""), label: String(notes.shipLabel || "") };
   } catch (err) {
     console.warn("[field-shipping] could not read Razorpay order", razorpayOrderId, err instanceof Error ? err.message : err);
     return null;
