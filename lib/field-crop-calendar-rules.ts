@@ -20,7 +20,15 @@ export type CropPest = {
   image: string | null;
   /** false = kept on the dashboard but not shown in the app. */
   active: boolean;
+  /** Which Spray guide entry the app shows when this pest is tapped. Missing = automatic (by name). */
+  spray?: SprayLink;
 };
+
+/**
+ * auto: the Spray guide entry with the same name (see `resolvePestSpray`); none: no entry;
+ * pick: a chosen entry, or a whole section when `problem` is null (e.g. every Weeds entry).
+ */
+export type SprayLink = { mode: "auto" } | { mode: "none" } | { mode: "pick"; section: string; problem: string | null };
 
 export type SprayBrand = { company: string; name: string; productIds: number[] };
 export type SprayChemical = { name: string; dose: string; note: string; brands: SprayBrand[] };
@@ -137,6 +145,7 @@ export function checkStage(input: StageInput, cleanUpload: (uri: string) => stri
       bodyTa: cleanLines(p.bodyTa),
       image: photo(p.image, en || `pest / disease ${i + 1}`),
       active: p.active !== false,
+      ...withSprayLink(p.spray),
     };
   });
   return {
@@ -201,6 +210,118 @@ export function checkSprayGuide(input: unknown) {
   return { value: sections, errors };
 }
 
+// ---- Pests ↔ Spray guide ------------------------------------------------------------------------
+
+/** A link as sent by the dashboard, tidied. Anything unexpected counts as automatic. */
+export function cleanSprayLink(value: unknown): SprayLink {
+  const raw = (value ?? {}) as { mode?: unknown; section?: unknown; problem?: unknown };
+  if (raw.mode === "none") return { mode: "none" };
+  if (raw.mode === "pick") {
+    const section = cleanText(raw.section, 40);
+    const problem = raw.problem == null ? null : cleanText(raw.problem, MAX.name);
+    if (section && problem !== "") return { mode: "pick", section, problem };
+  }
+  return { mode: "auto" };
+}
+
+/** Stored only when it isn't automatic, so untouched pests keep their old shape. */
+const withSprayLink = (value: unknown): { spray?: SprayLink } => {
+  const spray = cleanSprayLink(value);
+  return spray.mode === "auto" ? {} : { spray };
+};
+
+/**
+ * The part of a name used to match pests with Spray guide entries: lower case, letters and digits
+ * only, text in brackets and a final "s" dropped. "Brown Plant Hopper (BPH)" → "brownplanthopper",
+ * "White fly" → "whitefly", "Green Leaf Hoppers" → "greenleafhopper".
+ */
+export function sprayKey(name: string) {
+  const key = String(name ?? "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, "");
+  return key.length > 3 && key.endsWith("s") ? key.slice(0, -1) : key;
+}
+
+/** Names the stages and the Spray guides use for the same pest. */
+const SAME_PEST = [
+  ["jassid", "leafhopper"],
+  ["gundhybug", "gundhibug", "gandhibug", "earheadbug"],
+  ["bollworm", "americanbollworm"],
+];
+
+function pestKeys(name: string) {
+  const key = sprayKey(name);
+  if (!key) return [];
+  return SAME_PEST.find((group) => group.includes(key)) ?? [key];
+}
+
+/** A Spray guide entry, or a whole section when `problem` is null. */
+export type SprayRef = { section: SpraySection; problem: SprayProblem | null };
+
+/**
+ * What a pest shows from its crop's Spray guide. Automatic: the first entry with the same name
+ * (or a known other name), else a section with that name ("Weeds" → every Weeds entry).
+ * `broken`: the chosen entry or section was renamed or deleted.
+ */
+export function resolvePestSpray(
+  pest: { en: string; spray?: SprayLink | null },
+  sections: SpraySection[] | null | undefined
+): { ref: SprayRef | null; auto: boolean; broken: boolean } {
+  const list = sections ?? [];
+  const link = cleanSprayLink(pest.spray);
+  if (link.mode === "none") return { ref: null, auto: false, broken: false };
+  if (link.mode === "pick") {
+    const section = list.find((s) => s.id === link.section);
+    if (!section) return { ref: null, auto: false, broken: true };
+    if (link.problem === null) return { ref: { section, problem: null }, auto: false, broken: false };
+    const wanted = link.problem.trim().toLowerCase();
+    const problem = section.problems.find((p) => p.name.trim().toLowerCase() === wanted);
+    return problem ? { ref: { section, problem }, auto: false, broken: false } : { ref: null, auto: false, broken: true };
+  }
+  const keys = pestKeys(pest.en);
+  if (!keys.length) return { ref: null, auto: true, broken: false };
+  for (const section of list) {
+    const problem = section.problems.find((p) => keys.includes(sprayKey(p.name)));
+    if (problem) return { ref: { section, problem }, auto: true, broken: false };
+  }
+  const section = list.find((s) => keys.includes(sprayKey(s.id)) || keys.includes(sprayKey(s.title)));
+  return { ref: section ? { section, problem: null } : null, auto: true, broken: false };
+}
+
+/** The entries a link shows; entries without any chemical are left out (nothing to spray). */
+export function sprayProblemsOf(ref: SprayRef | null): SprayProblem[] {
+  if (!ref) return [];
+  return (ref.problem ? [ref.problem] : ref.section.problems).filter((p) => p.chemicals.length > 0);
+}
+
+/** Key for one Spray guide entry in `sprayUses`. */
+export const sprayUseKey = (sectionId: string, problemName: string) => `${sectionId}|${problemName.trim().toLowerCase()}`;
+
+/**
+ * For each Spray guide entry, where the app shows it: "Nursery › Thrips" for every shown stage
+ * and shown pest linked to it. Entries missing from the result aren't shown in the app.
+ */
+export function sprayUses(
+  stages: Array<{ nameEn: string; active: boolean; pests: CropPest[] | null }>,
+  sections: SpraySection[] | null | undefined
+): Record<string, string[]> {
+  const uses: Record<string, string[]> = {};
+  for (const stage of stages) {
+    if (!stage.active) continue;
+    for (const pest of stage.pests ?? []) {
+      if (pest.active === false) continue;
+      const { ref } = resolvePestSpray(pest, sections);
+      if (!ref) continue;
+      for (const problem of sprayProblemsOf(ref)) {
+        const key = sprayUseKey(ref.section.id, problem.name);
+        (uses[key] ??= []).push(`${stage.nameEn} › ${pest.en}`);
+      }
+    }
+  }
+  return uses;
+}
+
 // ---- What the app receives ---------------------------------------------------------------------
 
 /** Field names match the app's types (src/crop-calendar.ts, crop-calendar-stages.ts, spray-guide.ts). */
@@ -215,7 +336,15 @@ export type AppCropStage = {
   image: string | null;
   pestsTitleEn: string;
   pestsTitleTa: string;
-  pests: Array<{ en: string; ta: string; bodyEn: string[]; bodyTa: string[]; image: string | null }>;
+  /** `spray`: what to spray for this pest (from the crop's Spray guide), when there is any. */
+  pests: Array<{ en: string; ta: string; bodyEn: string[]; bodyTa: string[]; image: string | null; spray?: AppSprayProblem[] }>;
+};
+
+export type AppSprayProblem = {
+  name: string;
+  symptoms: string;
+  stage: string;
+  chemicals: Array<{ name: string; dose: string; note?: string; brands: Array<{ company: string; name: string; productIds?: number[] }> }>;
 };
 
 export type AppSprayGuide = {
@@ -223,31 +352,29 @@ export type AppSprayGuide = {
   sections: Array<{
     id: string;
     title: string;
-    problems: Array<{
-      name: string;
-      symptoms: string;
-      stage: string;
-      chemicals: Array<{ name: string; dose: string; note?: string; brands: Array<{ company: string; name: string; productIds?: number[] }> }>;
-    }>;
+    problems: AppSprayProblem[];
   }>;
 };
 
 export type AppCrop = { id: string; en: string; ta: string; image: string | null; stages: AppCropStage[]; sprayGuide: AppSprayGuide | null };
 
-/** The app's copy of a stage: hidden pests left out. */
-export function appStage(stage: {
-  key: string;
-  nameEn: string;
-  nameTa: string;
-  windowEn: string;
-  windowTa: string;
-  bodyEn: string[];
-  bodyTa: string[];
-  imageUrl: string | null;
-  pestsTitleEn: string;
-  pestsTitleTa: string;
-  pests: CropPest[];
-}): AppCropStage {
+/** The app's copy of a stage: hidden pests left out; each pest carries what to spray for it. */
+export function appStage(
+  stage: {
+    key: string;
+    nameEn: string;
+    nameTa: string;
+    windowEn: string;
+    windowTa: string;
+    bodyEn: string[];
+    bodyTa: string[];
+    imageUrl: string | null;
+    pestsTitleEn: string;
+    pestsTitleTa: string;
+    pests: CropPest[];
+  },
+  sprayGuide?: SpraySection[] | null
+): AppCropStage {
   return {
     id: stage.key,
     en: stage.nameEn,
@@ -261,7 +388,10 @@ export function appStage(stage: {
     pestsTitleTa: stage.pestsTitleTa,
     pests: (stage.pests ?? [])
       .filter((p) => p.active !== false)
-      .map((p) => ({ en: p.en, ta: p.ta, bodyEn: p.bodyEn ?? [], bodyTa: p.bodyTa ?? [], image: p.image || null })),
+      .map((p) => {
+        const spray = sprayProblemsOf(resolvePestSpray(p, sprayGuide).ref).map(appSprayProblem);
+        return { en: p.en, ta: p.ta, bodyEn: p.bodyEn ?? [], bodyTa: p.bodyTa ?? [], image: p.image || null, ...(spray.length ? { spray } : {}) };
+      }),
   };
 }
 
@@ -273,17 +403,21 @@ export function appSprayGuide(cropName: string, sections: SpraySection[] | null 
     sections: sections.map((s) => ({
       id: s.id,
       title: s.title,
-      problems: s.problems.map((p) => ({
-        name: p.name,
-        symptoms: p.symptoms,
-        stage: p.stage,
-        chemicals: p.chemicals.map((c) => ({
-          name: c.name,
-          dose: c.dose,
-          ...(c.note ? { note: c.note } : {}),
-          brands: c.brands.map((b) => ({ company: b.company, name: b.name, ...(b.productIds.length ? { productIds: b.productIds } : {}) })),
-        })),
-      })),
+      problems: s.problems.map(appSprayProblem),
+    })),
+  };
+}
+
+function appSprayProblem(p: SprayProblem): AppSprayProblem {
+  return {
+    name: p.name,
+    symptoms: p.symptoms,
+    stage: p.stage,
+    chemicals: p.chemicals.map((c) => ({
+      name: c.name,
+      dose: c.dose,
+      ...(c.note ? { note: c.note } : {}),
+      brands: c.brands.map((b) => ({ company: b.company, name: b.name, ...((b.productIds ?? []).length ? { productIds: b.productIds } : {}) })),
     })),
   };
 }

@@ -7,9 +7,9 @@ import { saveStageAction } from "@/lib/actions/field-crop-calendar";
 import { Notice, PageHeader, buttonClass, inputClass, labelClass } from "@/components/field/kit";
 import { useFieldText } from "@/components/field/lang";
 import { fmt } from "@/lib/field-i18n";
-import type { CropPest } from "@/lib/field-crop-calendar-rules";
+import { resolvePestSpray, type CropPest, type SprayLink, type SpraySection } from "@/lib/field-crop-calendar-rules";
 import { cn } from "@/lib/utils";
-import { MoveButtons, PhotoField, RemoveButton, fillBlankTamil, formatWhen, moveItem, removeAt, replaceAt, useUnsavedWarning } from "../../shared";
+import { MoveButtons, PhotoField, RemoveButton, fillBlankTamil, formatWhen, moveItem, removeAt, replaceAt, useUnsavedWarning, type CropText } from "../../shared";
 
 type Stage = {
   id: number;
@@ -29,7 +29,7 @@ type Stage = {
   updatedBy: string | null;
 };
 
-type PestForm = { uid: string; en: string; ta: string; bodyEn: string; bodyTa: string; image: string | null; active: boolean };
+type PestForm = { uid: string; en: string; ta: string; bodyEn: string; bodyTa: string; image: string | null; active: boolean; spray: SprayLink };
 type Form = {
   nameEn: string;
   nameTa: string;
@@ -59,13 +59,22 @@ function toForm(s: Stage): Form {
     pestsTitleEn: s.pestsTitleEn,
     pestsTitleTa: s.pestsTitleTa,
     active: s.active,
-    pests: s.pests.map((p) => ({ uid: uid(), en: p.en, ta: p.ta, bodyEn: p.bodyEn.join("\n"), bodyTa: p.bodyTa.join("\n"), image: p.image, active: p.active !== false })),
+    pests: s.pests.map((p) => ({
+      uid: uid(),
+      en: p.en,
+      ta: p.ta,
+      bodyEn: p.bodyEn.join("\n"),
+      bodyTa: p.bodyTa.join("\n"),
+      image: p.image,
+      active: p.active !== false,
+      spray: p.spray ?? { mode: "auto" },
+    })),
   };
 }
 
 /** What would be saved, for spotting unsaved changes (ignores React keys). */
 const snapshot = (f: Form) =>
-  JSON.stringify({ ...f, pests: f.pests.map((p) => [p.en, p.ta, p.bodyEn, p.bodyTa, p.image, p.active]) });
+  JSON.stringify({ ...f, pests: f.pests.map((p) => [p.en, p.ta, p.bodyEn, p.bodyTa, p.image, p.active, p.spray]) });
 
 /** Text as the server stores it, so the form matches after a save. */
 const tidy = (v: string) => v.replace(/\s+/g, " ").trim();
@@ -85,7 +94,20 @@ function tidied(f: Form): Form {
   };
 }
 
-export function StageEditor({ canEdit, cropId, cropName, stage }: { canEdit: boolean; cropId: number; cropName: string; cropSlug: string; stage: Stage }) {
+export function StageEditor({
+  canEdit,
+  cropId,
+  cropName,
+  sprayGuide,
+  stage,
+}: {
+  canEdit: boolean;
+  cropId: number;
+  cropName: string;
+  cropSlug: string;
+  sprayGuide: SpraySection[];
+  stage: Stage;
+}) {
   const t = useFieldText();
   const c = t.cropCal;
   const router = useRouter();
@@ -109,7 +131,7 @@ export function StageEditor({ canEdit, cropId, cropName, stage }: { canEdit: boo
     setNotice("");
     const input = {
       ...form,
-      pests: form.pests.map((p) => ({ en: p.en, ta: p.ta, bodyEn: p.bodyEn, bodyTa: p.bodyTa, image: p.image, active: p.active })),
+      pests: form.pests.map((p) => ({ en: p.en, ta: p.ta, bodyEn: p.bodyEn, bodyTa: p.bodyTa, image: p.image, active: p.active, spray: p.spray })),
     };
     start(async () => {
       try {
@@ -239,6 +261,9 @@ export function StageEditor({ canEdit, cropId, cropName, stage }: { canEdit: boo
               <fieldset disabled={ro} className="space-y-3">
                 {pair(`${pest.uid}-name`, [c.nameEn, c.nameTa], [pest.en, pest.ta], [(v) => setPest(i, { en: v }), (v) => setPest(i, { ta: v })])}
                 {pair(`${pest.uid}-body`, [c.pointsEn, c.pointsTa], [pest.bodyEn, pest.bodyTa], [(v) => setPest(i, { bodyEn: v }), (v) => setPest(i, { bodyTa: v })], { lines: true })}
+                {sprayGuide.length ? (
+                  <SprayLinkField id={`${pest.uid}-spray`} pestName={pest.en} value={pest.spray} sections={sprayGuide} text={c} onChange={(spray) => setPest(i, { spray })} />
+                ) : null}
               </fieldset>
             </div>
           </div>
@@ -247,7 +272,7 @@ export function StageEditor({ canEdit, cropId, cropName, stage }: { canEdit: boo
           <button
             type="button"
             className={buttonClass("secondary", "sm")}
-            onClick={() => setForm((f) => ({ ...f, pests: [...f.pests, { uid: uid(), en: "", ta: "", bodyEn: "", bodyTa: "", image: null, active: true }] }))}
+            onClick={() => setForm((f) => ({ ...f, pests: [...f.pests, { uid: uid(), en: "", ta: "", bodyEn: "", bodyTa: "", image: null, active: true, spray: { mode: "auto" } }] }))}
           >
             <Plus aria-hidden /> {c.addPest}
           </button>
@@ -265,6 +290,66 @@ export function StageEditor({ canEdit, cropId, cropName, stage }: { canEdit: boo
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Which Spray guide entry the app shows when this pest is tapped. Option values: "auto", "none",
+ * "s:<section>" (a whole section) and "p:<section>:<entry>" (indexes into the saved Spray guide).
+ */
+function SprayLinkField({
+  id,
+  pestName,
+  value,
+  sections,
+  text: c,
+  onChange,
+}: {
+  id: string;
+  pestName: string;
+  value: SprayLink;
+  sections: SpraySection[];
+  text: CropText;
+  onChange: (link: SprayLink) => void;
+}) {
+  const automatic = resolvePestSpray({ en: pestName }, sections).ref;
+  const name = (ref: NonNullable<typeof automatic>) => (ref.problem ? `${ref.section.title} › ${ref.problem.name}` : fmt(c.sprayAll, { title: ref.section.title }));
+  const { ref, broken } = resolvePestSpray({ en: pestName, spray: value }, sections);
+  let selected: string = value.mode;
+  if (value.mode === "pick" && ref) {
+    const si = sections.indexOf(ref.section);
+    selected = ref.problem ? `p:${si}:${ref.section.problems.indexOf(ref.problem)}` : `s:${si}`;
+  }
+  const missing = value.mode === "pick" ? (value.problem ?? fmt(c.sprayAll, { title: value.section })) : "";
+  const choose = (v: string) => {
+    if (v === "auto" || v === "none") return onChange({ mode: v });
+    const [kind, si, pi] = v.split(":");
+    const section = sections[Number(si)];
+    if (!section) return;
+    if (kind === "s") return onChange({ mode: "pick", section: section.id, problem: null });
+    const problem = section.problems[Number(pi)];
+    if (problem) onChange({ mode: "pick", section: section.id, problem: problem.name });
+  };
+  return (
+    <div>
+      <label htmlFor={id} className={labelClass}>{c.sprayLink}</label>
+      <select id={id} value={broken ? "broken" : selected} className={inputClass} onChange={(e) => choose(e.target.value)}>
+        <option value="auto">{automatic ? fmt(c.sprayAuto, { name: name(automatic) }) : c.sprayAutoNone}</option>
+        <option value="none">{c.sprayNone}</option>
+        {broken ? <option value="broken" disabled>{fmt(c.sprayBrokenOption, { name: missing })}</option> : null}
+        {sections.map((section, si) => (
+          <optgroup key={`${si}-${section.id}`} label={section.title || section.id}>
+            <option value={`s:${si}`}>{fmt(c.sprayAll, { title: section.title })}</option>
+            {section.problems.map((problem, pi) => (
+              <option key={`${pi}-${problem.name}`} value={`p:${si}:${pi}`}>
+                {section.title} › {problem.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {broken ? <p className="mt-1 text-xs font-medium text-[#8E3B34]">{fmt(c.sprayBroken, { name: missing })}</p> : <p className="mt-1 text-xs text-[#5E6B62]">{c.sprayLinkHelp}</p>}
     </div>
   );
 }

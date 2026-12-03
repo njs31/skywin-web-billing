@@ -50,11 +50,13 @@ export function CropEditor({
   crop,
   stages,
   productNames,
+  sprayUses,
 }: {
   canEdit: boolean;
   crop: Crop;
   stages: StageRow[];
   productNames: Record<number, string>;
+  sprayUses: Record<string, string[]>;
 }) {
   const t = useFieldText();
   const c = t.cropCal;
@@ -322,6 +324,7 @@ export function CropEditor({
           initial={crop.sprayGuide}
           seen={crop.sprayUpdatedAt}
           productNames={productNames}
+          uses={sprayUses}
           onDirty={setSprayDirty}
         />
       </div>

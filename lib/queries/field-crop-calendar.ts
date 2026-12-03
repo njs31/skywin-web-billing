@@ -6,6 +6,7 @@ import {
   appSprayGuide,
   appStage,
   slugify,
+  sprayUses,
   uniqueSlug,
   type AppCrop,
   type CropPest,
@@ -85,12 +86,14 @@ export async function getCrop(id: number) {
       lineCount: s.bodyEn?.length ?? 0,
     })),
     productNames: Object.fromEntries(names.map((p) => [p.id, p.name])) as Record<number, string>,
+    /** Where the app shows each Spray guide entry ("Nursery › Thrips"); see `sprayUseKey`. */
+    sprayUses: sprayUses(stages, crop.sprayGuide),
   };
 }
 
 export async function getStage(cropId: number, stageId: number) {
   const [row] = await db
-    .select({ stage: fieldCropStages, cropName: fieldCrops.nameEn, cropSlug: fieldCrops.slug })
+    .select({ stage: fieldCropStages, cropName: fieldCrops.nameEn, cropSlug: fieldCrops.slug, sprayGuide: fieldCrops.sprayGuide })
     .from(fieldCropStages)
     .innerJoin(fieldCrops, eq(fieldCrops.id, fieldCropStages.cropId))
     .where(and(eq(fieldCropStages.id, stageId), eq(fieldCropStages.cropId, cropId)))
@@ -101,6 +104,8 @@ export async function getStage(cropId: number, stageId: number) {
     cropId,
     cropName: row.cropName,
     cropSlug: row.cropSlug,
+    /** For each pest's "Spray guide entry" choice. */
+    sprayGuide: row.sprayGuide ?? [],
     stage: {
       id: s.id,
       key: s.key,
@@ -151,7 +156,7 @@ export async function appCropCalendar(): Promise<{ updated: string; crops: AppCr
       en: c.nameEn,
       ta: c.nameTa,
       image: c.imageUrl || null,
-      stages: stages.filter((s) => s.cropId === c.id).map((s) => appStage({ ...s, pests: s.pests ?? [] })),
+      stages: stages.filter((s) => s.cropId === c.id).map((s) => appStage({ ...s, pests: s.pests ?? [] }, c.sprayGuide)),
       sprayGuide: appSprayGuide(c.nameEn, c.sprayGuide),
     })),
   };

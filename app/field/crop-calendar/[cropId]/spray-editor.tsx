@@ -7,7 +7,8 @@ import { saveSprayGuideAction } from "@/lib/actions/field-crop-calendar";
 import { Notice, buttonClass, inputClass, labelClass } from "@/components/field/kit";
 import { useFieldText } from "@/components/field/lang";
 import { ProductPicker } from "@/components/field/product-picker";
-import type { SpraySection } from "@/lib/field-crop-calendar-rules";
+import { sprayUseKey, type SpraySection } from "@/lib/field-crop-calendar-rules";
+import { fmt } from "@/lib/field-i18n";
 import { cn } from "@/lib/utils";
 import { MoveButtons, RemoveButton, moveItem, removeAt, replaceAt, type CropText } from "../shared";
 
@@ -73,6 +74,7 @@ export function SprayGuideEditor({
   initial,
   seen: initialSeen,
   productNames,
+  uses,
   onDirty,
 }: {
   cropId: number;
@@ -80,6 +82,8 @@ export function SprayGuideEditor({
   initial: SpraySection[];
   seen: string;
   productNames: Record<number, string>;
+  /** Where the app shows each saved entry (by `sprayUseKey`). */
+  uses: Record<string, string[]>;
   onDirty: (dirty: boolean) => void;
 }) {
   const t = useFieldText();
@@ -190,6 +194,7 @@ export function SprayGuideEditor({
           <div className="space-y-3 p-4">
             {section.problems.map((problem, pi) => {
               const isOpen = !!open[problem.uid];
+              const shownUnder = uses[sprayUseKey(section.kind === "other" ? section.id : section.kind, problem.name)];
               return (
                 <div key={problem.uid} className="rounded-xl border border-[#1E3317]/10">
                   <div className="flex flex-wrap items-center gap-2 px-4 py-2">
@@ -206,6 +211,9 @@ export function SprayGuideEditor({
                         <RemoveButton label={c.removeProblem} question={c.removeConfirm} text={c} cancel={cancel} onConfirm={() => setProblems(si, (list) => removeAt(list, pi))} />
                       </>
                     ) : null}
+                    <p className={cn("w-full pl-6 text-xs", shownUnder ? "text-[#5E6B62]" : "font-medium text-[#8A6A12]")}>
+                      {shownUnder ? fmt(c.shownUnder, { list: shownUnder.join(", ") }) : c.notShown}
+                    </p>
                   </div>
                   {isOpen ? (
                     <fieldset disabled={ro} className="space-y-4 border-t border-[#1E3317]/8 px-4 py-4">
