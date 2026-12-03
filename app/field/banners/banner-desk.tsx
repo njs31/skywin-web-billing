@@ -139,7 +139,7 @@ export function BannerDesk({
             <div className="flex flex-wrap items-center gap-3">
               {imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={imageUrl} alt="" className="aspect-[3/1] w-64 rounded-xl border border-[#1E3317]/10 object-cover" />
+                <img src={imageUrl} alt="" className="aspect-[2/1] w-64 rounded-xl border border-[#1E3317]/10 object-cover" />
               ) : null}
               <input ref={fileInput} id="banner-image" type="file" accept={IMAGE_TYPES.join(",")} className="sr-only" onChange={(e) => void upload(e.target.files?.[0])} />
               <label htmlFor="banner-image" className={cn(buttonClass("secondary"), uploading && "pointer-events-none opacity-60")}>
@@ -200,7 +200,7 @@ export function BannerDesk({
                   {page.rows.map((row, i) => (
                     <li key={row.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={row.imageUrl} alt={row.title ?? ""} className={cn("aspect-[3/1] w-56 shrink-0 rounded-xl border border-[#1E3317]/10 object-cover", !row.active && "opacity-50")} />
+                      <img src={row.imageUrl} alt={row.title ?? ""} className={cn("aspect-[2/1] w-56 shrink-0 rounded-xl border border-[#1E3317]/10 object-cover", !row.active && "opacity-50")} />
                       <div className="min-w-0 flex-1 space-y-1 text-sm">
                         <p className="font-semibold text-[#1E3317]">{row.title || `#${row.id}`}</p>
                         {row.productName ? <p className="truncate text-xs text-[#5E6B62]">→ {row.productName}</p> : null}

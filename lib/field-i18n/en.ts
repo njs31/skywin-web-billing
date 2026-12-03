@@ -952,7 +952,7 @@ export const en = {
     add: "Add banner",
     upload: "Upload picture",
     uploading: "Uploading…",
-    imageHelp: "Use 1080 × 360 pixels (3 : 1). The app shows a little of the banners on either side, so keep text away from the left and right edges. JPG, PNG or WebP up to 5 MB.",
+    imageHelp: "Use 1080 × 540 pixels (2 : 1). A wider photo loses a little at the left and right in the app, so keep text away from the edges. JPG, PNG or WebP up to 5 MB.",
     imageType: "Use a JPG, PNG, WebP or GIF image.",
     imageTooBig: "The image is larger than 5 MB.",
     imageFailed: "Could not upload the image.",
