@@ -6,7 +6,9 @@
  * Import rules
  * - A row is matched to a product by Product ID, then SKU, then barcode.
  * - Matched rows update only the cells that are filled in. A blank cell keeps what is there.
- * - A row that matches nothing creates a new product; it needs Name, Sale rate, GST % and HSN.
+ * - A row that matches nothing creates a new product; it needs Name, App price, GST % and HSN.
+ * - "App price" is the Field app's own selling price (ex-GST). It never changes billing's sale rate,
+ *   except that a new product starts with it in billing too. Old files headed "Sale rate" still work.
  * - "In app" takes On/Off (also Yes/No, 1/0, Show/Hide).
  */
 
@@ -20,7 +22,7 @@ export const PRODUCT_SHEET_COLUMNS = [
   "HSN",
   "GST %",
   "MRP",
-  "Sale rate",
+  "App price",
   "Purchase rate",
   "Stock",
   "Unit",
@@ -88,11 +90,12 @@ const HEADER_ALIASES: Record<string, ProductSheetColumn> = {
   gstrate: "GST %",
   "gst%": "GST %",
   mrp: "MRP",
-  salerate: "Sale rate",
-  saleprice: "Sale rate",
-  sellingprice: "Sale rate",
-  price: "Sale rate",
-  rate: "Sale rate",
+  appprice: "App price",
+  salerate: "App price",
+  saleprice: "App price",
+  sellingprice: "App price",
+  price: "App price",
+  rate: "App price",
   purchaserate: "Purchase rate",
   purchaseprice: "Purchase rate",
   cost: "Purchase rate",
@@ -240,7 +243,7 @@ export function readSheetRow(row: ProductSheetRow): { values: ProductSheetValues
     hsnCode: code(row["HSN"], "HSN", errors),
     gstRate: gstRate != null && GST_RATES.includes(gstRate) ? gstRate : null,
     mrp: money("MRP"),
-    saleRate: money("Sale rate"),
+    saleRate: money("App price"),
     purchaseRate: money("Purchase rate"),
     stock: qty("Stock"),
     unit: text(row["Unit"]),
@@ -271,7 +274,7 @@ export function readSheetRow(row: ProductSheetRow): { values: ProductSheetValues
 export function missingForNewProduct(v: ProductSheetValues) {
   const missing: string[] = [];
   if (!v.name) missing.push("Name");
-  if (v.saleRate == null) missing.push("Sale rate");
+  if (v.saleRate == null) missing.push("App price");
   if (v.gstRate == null) missing.push("GST %");
   if (!v.hsnCode) missing.push("HSN");
   return missing;

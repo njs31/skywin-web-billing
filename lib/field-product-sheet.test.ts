@@ -6,7 +6,8 @@ test("headers are matched in any spelling", () => {
   assert.equal(sheetColumnFor("Product ID"), "Product ID");
   assert.equal(sheetColumnFor("product_id"), "Product ID");
   assert.equal(sheetColumnFor(" GST % "), "GST %");
-  assert.equal(sheetColumnFor("Selling Price"), "Sale rate");
+  assert.equal(sheetColumnFor("Selling Price"), "App price");
+  assert.equal(sheetColumnFor("Sale rate"), "App price");
   assert.equal(sheetColumnFor("In App"), "In app");
   assert.equal(sheetColumnFor("Unknown column"), null);
 });
@@ -16,11 +17,11 @@ test("empty rows and empty cells are dropped", () => {
     { Name: "  ", SKU: null },
     { name: "Urea 1 KG", "Sale Rate": 120, Extra: "x", HSN: "" },
   ]);
-  assert.deepEqual(rows, [{ Name: "Urea 1 KG", "Sale rate": 120 }]);
+  assert.deepEqual(rows, [{ Name: "Urea 1 KG", "App price": 120 }]);
 });
 
 test("numbers accept rupee signs, commas and percent", () => {
-  const { values, errors } = readSheetRow({ MRP: "₹1,250.50", "Sale rate": "1,100", "GST %": "18%", Stock: 12.5 });
+  const { values, errors } = readSheetRow({ MRP: "₹1,250.50", "App price": "1,100", "GST %": "18%", Stock: 12.5 });
   assert.deepEqual(errors, []);
   assert.equal(values.mrp, 1250.5);
   assert.equal(values.saleRate, 1100);
@@ -29,7 +30,7 @@ test("numbers accept rupee signs, commas and percent", () => {
 });
 
 test("bad values are reported per row", () => {
-  const { errors } = readSheetRow({ "GST %": 7, Stock: -1, "Sale rate": "abc", HSN: "12", "In app": "maybe", "Min order qty": 10, "Max order qty": 2 });
+  const { errors } = readSheetRow({ "GST %": 7, Stock: -1, "App price": "abc", HSN: "12", "In app": "maybe", "Min order qty": 10, "Max order qty": 2 });
   assert.ok(errors.some((e) => e.startsWith("GST % must be one of")));
   assert.ok(errors.includes("Stock cannot be negative"));
   assert.ok(errors.some((e) => e.includes("is not a number")));
@@ -58,8 +59,8 @@ test("stock allows two decimals only", () => {
 });
 
 test("a new product needs name, sale rate, GST and HSN", () => {
-  assert.deepEqual(missingForNewProduct(readSheetRow({ Name: "X" }).values), ["Sale rate", "GST %", "HSN"]);
-  assert.deepEqual(missingForNewProduct(readSheetRow({ Name: "X", "Sale rate": 0, "GST %": 0, HSN: "1006" }).values), []);
+  assert.deepEqual(missingForNewProduct(readSheetRow({ Name: "X" }).values), ["App price", "GST %", "HSN"]);
+  assert.deepEqual(missingForNewProduct(readSheetRow({ Name: "X", "App price": 0, "GST %": 0, HSN: "1006" }).values), []);
 });
 
 test("a subcategory needs its category", () => {

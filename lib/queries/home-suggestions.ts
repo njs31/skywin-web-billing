@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, sql } from "drizzle-or
 import { db } from "@/db";
 import { customers, farms, fieldListedProducts, fieldProductDetails, products, saleItems, sales } from "@/db/schema";
 import { appVisibleProductIds } from "@/lib/field-listed";
+import { withFieldPrices } from "@/lib/field-price";
 import {
   cropSuggestionIds,
   HOME_SUGGESTION_MIN,
@@ -178,7 +179,7 @@ async function nearby(farmerId: number) {
 
 async function present(ids: number[]): Promise<HomeSuggestionItem[]> {
   if (ids.length === 0) return [];
-  const rows = await listProductBatchesByIds(ids, { visibleOnly: true });
+  const rows = await withFieldPrices(await listProductBatchesByIds(ids, { visibleOnly: true }));
   const chosen = new Map<number, ProductBatchSearchResult>();
   for (const row of rows) {
     const stock = Number(row.batchQty) || 0;

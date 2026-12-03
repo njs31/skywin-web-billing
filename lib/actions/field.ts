@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { customers, fieldDeletionRequests, sales, users } from "@/db/schema";
+import { customers, fieldCategories, fieldDeletionRequests, fieldSubcategories, sales, users } from "@/db/schema";
 import { getCurrentUser, requireAdmin, requireFieldAdmin } from "@/lib/actions/auth";
 import { refundAmountPaise } from "@/lib/field-order-refund-rules";
 import { refundFieldPayment } from "@/lib/field-order-refunds";
@@ -30,6 +30,8 @@ import {
   updateFieldSubcategory,
 } from "@/lib/queries/field-catalog";
 import { recordActivity } from "@/lib/queries/activity-logs";
+import { checkFieldPriceInput } from "@/lib/field-price-rules";
+import { fieldPrices, setFieldPrice } from "@/lib/field-price";
 import {
   countFieldFarmers,
   createFieldFarmer,
@@ -159,6 +161,46 @@ export async function fieldCategoryPage(slug: string) {
     }))
   );
   return { category, productSets };
+}
+
+/** Shows or hides a whole category in the app. Its products hide too unless also in a shown category. */
+export async function setFieldCategoryHidden(categoryId: number, hidden: boolean) {
+  const user = await requireFieldAdmin();
+  const [row] = await db
+    .update(fieldCategories)
+    .set({ hidden })
+    .where(eq(fieldCategories.id, categoryId))
+    .returning({ title: fieldCategories.title });
+  if (!row) throw new Error("Unknown category.");
+  const name = user.name.trim() || user.phone;
+  await recordActivity({
+    action: "field.catalog",
+    message: `${name} ${hidden ? "hid" : "showed"} category “${row.title}” in the Field app`,
+    entityType: "field_category",
+    entityId: categoryId,
+    actor: { id: user.id, name },
+  }).catch(() => undefined);
+  touchField(["/field/products"]);
+}
+
+/** Shows or hides one subcategory in the app. Its products hide too unless also in a shown one. */
+export async function setFieldSubcategoryHidden(subcategoryId: number, hidden: boolean) {
+  const user = await requireFieldAdmin();
+  const [row] = await db
+    .update(fieldSubcategories)
+    .set({ hidden })
+    .where(eq(fieldSubcategories.id, subcategoryId))
+    .returning({ title: fieldSubcategories.title });
+  if (!row) throw new Error("Unknown subcategory.");
+  const name = user.name.trim() || user.phone;
+  await recordActivity({
+    action: "field.catalog",
+    message: `${name} ${hidden ? "hid" : "showed"} subcategory “${row.title}” in the Field app`,
+    entityType: "field_subcategory",
+    entityId: subcategoryId,
+    actor: { id: user.id, name },
+  }).catch(() => undefined);
+  touchField(["/field/products"]);
 }
 
 export async function saveFieldCategory(input: {
@@ -329,6 +371,28 @@ export async function fieldProductsPage(filter?: {
 }
 
 /** Product details → In app switch: off hides the product from farmers and officers in the app. */
+/** Sets a product's Field app price (ex-GST). Billing's own sale rate is never touched. */
+export async function setFieldProductPrice(productId: number, value: string) {
+  const user = await requireFieldAdmin();
+  if (!Number.isInteger(productId) || productId <= 0) return { ok: false as const, error: "Unknown product." };
+  const checked = checkFieldPriceInput(value);
+  if (!checked.ok) return { ok: false as const, error: checked.error };
+  const before = (await fieldPrices([productId])).get(productId) ?? null;
+  if (!(await setFieldPrice(productId, checked.price))) {
+    return { ok: false as const, error: "This product is not listed for the Field app." };
+  }
+  const name = user.name.trim() || user.phone;
+  await recordActivity({
+    action: "product.update",
+    message: `${name} set the Field app price of product #${productId} to ₹${checked.price}${before != null ? ` (was ₹${before})` : ""}`,
+    entityType: "product",
+    entityId: productId,
+    actor: { id: user.id, name },
+  }).catch(() => undefined);
+  touchField(["/field/products", `/field/products/${productId}`]);
+  return { ok: true as const, price: checked.price };
+}
+
 export async function setFieldProductVisible(productId: number, visible: boolean) {
   const user = await requireFieldAdmin();
   if (!Number.isInteger(productId) || productId <= 0) throw new Error("Unknown product.");

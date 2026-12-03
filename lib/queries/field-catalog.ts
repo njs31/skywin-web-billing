@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { fieldPriceSql } from "@/lib/field-price";
 import { db } from "@/db";
 import {
   fieldCategories,
@@ -21,6 +22,8 @@ export type FieldCatalogTreeSub = {
   iconKey: string | null;
   iconUri: string | null;
   iconTint: boolean;
+  /** Hidden from the app (Field dashboard switch). */
+  hidden: boolean;
   productIds: number[];
 };
 
@@ -32,6 +35,8 @@ export type FieldCatalogTreeCategory = {
   queries: string[];
   iconKey: string;
   iconUri: string | null;
+  /** Hidden from the app (Field dashboard switch). */
+  hidden: boolean;
   subs: FieldCatalogTreeSub[];
 };
 
@@ -136,6 +141,7 @@ export async function getFieldCatalogTree(): Promise<FieldCatalogTreeCategory[]>
     queries: asStringArray(category.queries),
     iconKey: category.iconKey,
     iconUri: category.iconUri ? category.iconUri.replace(/:3000(?=\/)/g, "") : null,
+    hidden: category.hidden,
     subs: subs
       .filter((sub) => sub.categoryId === category.id)
       .map((sub) => ({
@@ -148,6 +154,7 @@ export async function getFieldCatalogTree(): Promise<FieldCatalogTreeCategory[]>
         iconKey: sub.iconKey,
         iconUri: sub.iconUri ? sub.iconUri.replace(/:3000(?=\/)/g, "") : null,
         iconTint: sub.iconTint,
+        hidden: sub.hidden,
         productIds: productsBySub.get(sub.id) ?? [],
       })),
   }));
@@ -165,7 +172,8 @@ export async function listProductsByIds(ids: number[]): Promise<FieldCatalogProd
       id: products.id,
       name: products.name,
       sku: products.sku,
-      saleRate: products.saleRate,
+      // The Field app price (billing's sale rate only when none is set).
+      saleRate: fieldPriceSql,
       gstRate: products.gstRate,
       stockQty: products.stockQty,
       hsnCode: products.hsnCode,

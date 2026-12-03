@@ -828,6 +828,8 @@ export const fieldCategories = pgTable("field_categories", {
   iconKey: text("icon_key").notNull(),
   /** Uploaded icon; when set the app shows it instead of the built-in iconKey. */
   iconUri: text("icon_uri"),
+  /** On: the app doesn't show this category, nor products found only in hidden categories. */
+  hidden: boolean("hidden").default(false).notNull(),
 });
 
 export const fieldSubcategories = pgTable(
@@ -845,6 +847,8 @@ export const fieldSubcategories = pgTable(
     iconKey: text("icon_key"),
     iconUri: text("icon_uri"),
     iconTint: boolean("icon_tint").default(true).notNull(),
+    /** On: the app doesn't show this subcategory, nor products found only in hidden ones. */
+    hidden: boolean("hidden").default(false).notNull(),
   },
   (table) => ({
     categorySlugUnique: uniqueIndex("field_subcategories_category_slug").on(
@@ -982,6 +986,11 @@ export const fieldListedProducts = pgTable("field_listed_products", {
   sourceCode: text("source_code").notNull(),
   /** Off: the product stays listed on the dashboard but farmers and officers don't see it in the app. */
   appVisible: boolean("app_visible").default(true).notNull(),
+  /**
+   * App selling rate, ex-GST like products.sale_rate. Copied from billing once (Dec 2026) and when
+   * a product is listed; after that the Field dashboard sets it and billing's price never moves it.
+   */
+  fieldPrice: numeric("field_price", { precision: 12, scale: 2 }),
 });
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -1294,6 +1303,26 @@ export const fieldCallbackNotes = pgTable("field_callback_notes", {
   statusAfter: text("status_after"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+/** "Notify me" on an out-of-stock product; notified_at is set once the push has gone. */
+export const fieldStockAlerts = pgTable("field_stock_alerts", {
+  id: serial("id").primaryKey(),
+  productId: integer("product_id")
+    .notNull()
+    .references(() => products.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull(),
+  language: text("language"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  notifiedAt: timestamp("notified_at"),
+}, (table) => ({
+  // subscribeStockAlert's "on conflict ... where notified_at is null" needs this exact index.
+  waitingIdx: uniqueIndex("field_stock_alerts_waiting_idx")
+    .on(table.productId, table.phone)
+    .where(sql`notified_at is null`),
+  pendingIdx: index("field_stock_alerts_pending_idx")
+    .on(table.productId)
+    .where(sql`notified_at is null`),
+}));
 
 export type ShippingSetting = typeof shippingSettings.$inferSelect;
 export type ShippingRate = typeof shippingRates.$inferSelect;

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, getTableColumns, ilike, inArray, or, sql } from "drizzle-orm";
+import { fieldPriceSql } from "@/lib/field-price";
 import { db } from "@/db";
 import { customers, fieldRecommendations, products, users } from "@/db/schema";
 import { appVisibleProductIds } from "@/lib/field-listed";
@@ -83,7 +84,7 @@ async function catalogue(ids: number[]): Promise<Map<number, RecommendationProdu
       id: products.id,
       name: products.name,
       sku: products.sku,
-      price: products.saleRate,
+      price: fieldPriceSql,
       stock: products.stockQty,
     })
     .from(products)
@@ -275,7 +276,7 @@ export async function searchRecommendationProducts(query: string): Promise<Recom
       id: products.id,
       name: products.name,
       sku: products.sku,
-      price: products.saleRate,
+      price: fieldPriceSql,
       stock: products.stockQty,
     })
     .from(products)

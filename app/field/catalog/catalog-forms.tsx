@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronRight, FolderTree, Layers, Package, Plus } from "lucide-react";
-import { moveFieldCategoryAction, saveFieldCategory } from "@/lib/actions/field";
-import { EmptyState, PageHeader, SearchBox, StatCard, StatGrid, buttonClass, inputClass, labelClass, Notice } from "@/components/field/kit";
+import { moveFieldCategoryAction, saveFieldCategory, setFieldCategoryHidden } from "@/lib/actions/field";
+import { Badge, EmptyState, PageHeader, SearchBox, StatCard, StatGrid, Switch, buttonClass, inputClass, labelClass, Notice } from "@/components/field/kit";
 import { Modal } from "@/components/field/modal";
 import { useFieldText } from "@/components/field/lang";
 import { plural } from "@/lib/field-i18n";
@@ -15,6 +15,7 @@ export type CatalogSummary = {
   slug: string;
   title: string;
   iconUri: string | null;
+  hidden: boolean;
   subcategories: number;
   skus: number;
   subNames: string[];
@@ -41,6 +42,17 @@ export function CatalogIndex({ categories }: { categories: CatalogSummary[] }) {
     startMove(async () => {
       try {
         await moveFieldCategoryAction(id, direction);
+        router.refresh();
+      } catch (err) {
+        setMoveError(err instanceof Error ? err.message : t.common.somethingWrong);
+      }
+    });
+  }
+  function toggle(id: number, show: boolean) {
+    setMoveError("");
+    startMove(async () => {
+      try {
+        await setFieldCategoryHidden(id, !show);
         router.refresh();
       } catch (err) {
         setMoveError(err instanceof Error ? err.message : t.common.somethingWrong);
@@ -137,6 +149,7 @@ export function CatalogIndex({ categories }: { categories: CatalogSummary[] }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[15px] font-bold text-[#1E3317]">{category.title}</p>
                     <p className="truncate text-xs text-[#5E6B62]">/{category.slug}</p>
+                    {category.hidden ? <Badge tone="amber" className="mt-1">{c.hiddenInApp}</Badge> : null}
                   </div>
                   <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-[#5E6B62] transition group-hover:translate-x-0.5" />
                 </div>
@@ -154,11 +167,20 @@ export function CatalogIndex({ categories }: { categories: CatalogSummary[] }) {
                     ) : null}
                   </div>
                 ) : null}
-                <div className="mt-auto flex items-center gap-4 border-t border-[#1E3317]/8 pt-3 text-xs text-[#5E6B62]">
+                <div className="mt-auto flex items-center gap-4 border-t border-[#1E3317]/8 pt-3 pr-32 text-xs text-[#5E6B62]">
                   <span>{plural(category.subcategories, c.subcategory, c.subcategories)}</span>
                   <span className="font-semibold text-[#1E3317]">{plural(category.skus, c.product, c.products)}</span>
                 </div>
               </Link>
+              <div className="absolute bottom-2.5 right-4 z-10 rounded-full bg-white">
+                <Switch
+                  checked={!category.hidden}
+                  label={c.showInApp}
+                  showLabel
+                  disabled={moving}
+                  onChange={(show) => toggle(category.id, show)}
+                />
+              </div>
             </li>
           ))}
         </ul>

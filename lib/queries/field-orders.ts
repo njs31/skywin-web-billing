@@ -4,6 +4,7 @@ import { customers, orderCheckpoints, productBatches, products, saleItems, sales
 import { fieldAppUserByPhone, fieldOfficerSeesOwnFarmers } from "@/lib/field-officer-scope";
 import { activeSale, createSale, istDayRange } from "@/lib/queries/sales";
 import { getBatchBillingRate } from "@/lib/gst";
+import { withFieldPrices } from "@/lib/field-price";
 import { toNumber } from "@/lib/utils";
 import { shippingInvoiceLines } from "@/lib/field-shipping";
 import { couponForBilling, recordRedemption } from "@/lib/field-coupons";
@@ -117,10 +118,10 @@ export async function placeFieldOrder(input: FieldOrderIn) {
   }
 
   const productIds = [...new Set(input.items.map((i) => i.productId))];
-  const catalog = await db
-    .select()
-    .from(products)
-    .where(inArray(products.id, productIds));
+  // Lines normally arrive priced; any without a rate fall back to the Field app price.
+  const catalog = await withFieldPrices(
+    (await db.select().from(products).where(inArray(products.id, productIds))).map((p) => ({ ...p, productId: p.id }))
+  );
   const byId = new Map(catalog.map((p) => [p.id, p]));
 
   const phone = digitsPhone(input.farmerPhone);

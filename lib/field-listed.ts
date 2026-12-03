@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { fieldListedProducts, products } from "@/db/schema";
 
@@ -10,24 +10,46 @@ export function listedProductIds() {
   return db.select({ productId: fieldListedProducts.productId }).from(fieldListedProducts);
 }
 
-/** Listed products that are switched on: the only ones farmers and officers see in the app. */
+/**
+ * True when every subcategory the listed product is pinned to is hidden (or in a hidden category).
+ * Same rule as hiddenByCatalog in lib/field-catalog-visibility.ts. Columns are spelled out
+ * because Drizzle prints them bare inside one-table selects.
+ */
+const hiddenByCatalogSql = sql`(
+  exists (select 1 from field_subcategory_products sp where sp.product_id = "field_listed_products"."product_id")
+  and not exists (
+    select 1
+    from field_subcategory_products sp
+    join field_subcategories fs on fs.id = sp.subcategory_id
+    join field_categories fc on fc.id = fs.category_id
+    where sp.product_id = "field_listed_products"."product_id" and not fs.hidden and not fc.hidden
+  )
+)`;
+
+/**
+ * Listed products that are switched on and not only in hidden categories: the only ones farmers
+ * and officers see in the app.
+ */
 export function appVisibleProductIds() {
   return db
     .select({ productId: fieldListedProducts.productId })
     .from(fieldListedProducts)
-    .where(eq(fieldListedProducts.appVisible, true));
+    .where(and(eq(fieldListedProducts.appVisible, true), sql`not ${hiddenByCatalogSql}`));
 }
 
-/** Names of the given products that are switched off in the app (or not listed for it). */
+/** Names of the given products the app doesn't show (switched off, not listed, or in hidden categories). */
 export async function productsHiddenInApp(productIds: number[]) {
   const ids = [...new Set(productIds.filter((id) => Number.isInteger(id) && id > 0))];
   if (!ids.length) return [];
-  const rows = await db
-    .select({ id: products.id, name: products.name, visible: fieldListedProducts.appVisible })
-    .from(products)
-    .leftJoin(fieldListedProducts, eq(fieldListedProducts.productId, products.id))
-    .where(inArray(products.id, ids));
-  return rows.filter((r) => r.visible !== true).map((r) => ({ productId: r.id, name: r.name }));
+  const [rows, visible] = await Promise.all([
+    db.select({ id: products.id, name: products.name }).from(products).where(inArray(products.id, ids)),
+    db
+      .select({ productId: products.id })
+      .from(products)
+      .where(and(inArray(products.id, ids), inArray(products.id, appVisibleProductIds()))),
+  ]);
+  const shown = new Set(visible.map((r) => r.productId));
+  return rows.filter((r) => !shown.has(r.id)).map((r) => ({ productId: r.id, name: r.name }));
 }
 
 /** Pack size written on the product name, used only when the sheet has no weight. */

@@ -22,6 +22,7 @@ import {
 } from "@/lib/field-product-sheet";
 import { assignProductToSubcategory } from "@/lib/queries/field-catalog";
 import { createProduct, updateProduct } from "@/lib/queries/products";
+import { copyBillingPriceToField, setFieldPrice } from "@/lib/field-price";
 
 const n2 = (v: string | number | null | undefined) => {
   const n = Number(v);
@@ -40,6 +41,7 @@ export async function exportFieldProductRows() {
       gstRate: products.gstRate,
       mrp: products.mrp,
       saleRate: products.saleRate,
+      fieldPrice: fieldListedProducts.fieldPrice,
       purchaseRate: products.purchaseRate,
       stockQty: products.stockQty,
       unit: products.unit,
@@ -87,7 +89,7 @@ export async function exportFieldProductRows() {
     HSN: r.hsnCode ?? "",
     "GST %": n2(r.gstRate),
     MRP: r.mrp == null || r.mrp === "" ? "" : n2(r.mrp),
-    "Sale rate": n2(r.saleRate),
+    "App price": n2(r.fieldPrice ?? r.saleRate),
     "Purchase rate": n2(r.purchaseRate),
     Stock: n2(r.stockQty),
     Unit: r.unit ?? "",
@@ -124,6 +126,8 @@ type Current = {
   gstRate: string;
   mrp: string | null;
   saleRate: string;
+  /** Field app price (null until set; billing's sale rate then applies). */
+  fieldPrice: string | null;
   purchaseRate: string;
   stockQty: string | null;
   unit: string;
@@ -175,6 +179,7 @@ async function loadCurrent(ids: number[], skus: string[], barcodes: string[]) {
       stockQty: products.stockQty,
       unit: products.unit,
       isActive: products.isActive,
+      fieldPrice: fieldListedProducts.fieldPrice,
       listedId: fieldListedProducts.productId,
       appVisible: fieldListedProducts.appVisible,
       brand: fieldProductDetails.brand,
@@ -287,7 +292,7 @@ async function prepareImport(rows: ProductSheetRow[]): Promise<Prepared[]> {
       if (!sameText(c.hsnCode, values.hsnCode)) changes.push(`HSN ${c.hsnCode || "—"} → ${values.hsnCode}`);
       if (!same(c.gstRate, values.gstRate)) changes.push(`GST ${n2(c.gstRate)}% → ${values.gstRate}%`);
       if (values.mrp != null && (c.mrp == null || c.mrp === "" || n2(c.mrp) !== values.mrp)) changes.push(`MRP ${rupees(c.mrp)} → ${rupees(values.mrp)}`);
-      if (!same(c.saleRate, values.saleRate)) changes.push(`Sale rate ${rupees(c.saleRate)} → ${rupees(values.saleRate)}`);
+      if (!same(c.fieldPrice ?? c.saleRate, values.saleRate)) changes.push(`App price ${rupees(c.fieldPrice ?? c.saleRate)} → ${rupees(values.saleRate)}`);
       if (!same(c.purchaseRate, values.purchaseRate)) changes.push(`Purchase rate ${rupees(c.purchaseRate)} → ${rupees(values.purchaseRate)}`);
       if (!same(c.stockQty, values.stock)) changes.push(`Stock ${n2(c.stockQty)} → ${values.stock}`);
       if (!sameText(c.unit, values.unit)) changes.push(`Unit ${c.unit} → ${values.unit}`);
@@ -404,7 +409,6 @@ export async function applyFieldProductImport(rows: ProductSheetRow[], actor: { 
           !sameText(c.hsnCode, v.hsnCode) ||
           !same(c.gstRate, v.gstRate) ||
           (v.mrp != null && (c.mrp == null || c.mrp === "" || n2(c.mrp) !== v.mrp)) ||
-          !same(c.saleRate, v.saleRate) ||
           !same(c.purchaseRate, v.purchaseRate) ||
           !same(c.stockQty, v.stock) ||
           !sameText(c.unit, v.unit);
@@ -412,7 +416,8 @@ export async function applyFieldProductImport(rows: ProductSheetRow[], actor: { 
           await updateProduct(
             c.id,
             {
-              saleRate: v.saleRate ?? n2(c.saleRate),
+              // Billing keeps its own sale rate; the sheet's App price goes to the Field app only.
+              saleRate: n2(c.saleRate),
               gstRate: v.gstRate ?? n2(c.gstRate),
               ...(v.purchaseRate != null ? { purchaseRate: v.purchaseRate } : {}),
               ...(v.mrp != null ? { mrp: v.mrp } : {}),
@@ -426,6 +431,8 @@ export async function applyFieldProductImport(rows: ProductSheetRow[], actor: { 
           );
         }
         if (!c.listed || v.appVisible != null) await saveListing(c.id, c.sku || sourceCode, v.appVisible);
+        if (v.saleRate != null && v.saleRate > 0 && !same(c.fieldPrice ?? c.saleRate, v.saleRate)) await setFieldPrice(c.id, v.saleRate);
+        else if (!c.listed) await copyBillingPriceToField([c.id]);
         await saveDetails(c.id, v);
         if (p.subcategoryId && !p.alreadyPinned) await assignProductToSubcategory(p.subcategoryId, c.id);
         result.updated += 1;
@@ -445,6 +452,7 @@ export async function applyFieldProductImport(rows: ProductSheetRow[], actor: { 
         });
         if (!product) throw new Error("Product was not created");
         await saveListing(product.id, product.sku || sourceCode, v.appVisible ?? true);
+        await copyBillingPriceToField([product.id]);
         await saveDetails(product.id, v);
         if (p.subcategoryId) await assignProductToSubcategory(p.subcategoryId, product.id);
         result.created += 1;

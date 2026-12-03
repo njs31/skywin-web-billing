@@ -11,6 +11,7 @@ import { fieldImageUrl } from "@/lib/queries/field-product-details";
 import { heldTotals } from "@/lib/stock-holds";
 import { getProductTypes } from "@/lib/field-product-types";
 import { variantsForProducts } from "@/lib/field-variants";
+import { withFieldPrices } from "@/lib/field-price";
 import { listDiscountedOffers, listProductBatchesByIds, searchProductBatches, type ProductBatchSearchResult } from "@/lib/queries/products";
 
 export const runtime = "nodejs";
@@ -40,13 +41,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const categoryIds = !ids.length && !offers && q ? catalogProductIdsForQuery(await getFieldCatalogTree(), q) : null;
-    const rows = ids.length
+    const billingRows = ids.length
       ? await listProductBatchesByIds(ids, { visibleOnly: true })
       : categoryIds
         ? (await listProductBatchesByIds(categoryIds, { visibleOnly: true })).slice(0, Math.max(limit, 40))
       : offers
         ? await listDiscountedOffers(limit, { inStockOnly: !allOffers, listedOnly: true })
         : await searchProductBatches(q, limit, { onlyInStock: false, listedOnly: true });
+    // The app sells at its own price (set on the Field dashboard), not billing's.
+    const rows = await withFieldPrices(billingRows);
     const images = await productImages(rows.map((row) => row.productId));
     const shipping = await productShipping(rows.map((row) => row.productId));
     // Units other customers are paying for right now are not on offer.

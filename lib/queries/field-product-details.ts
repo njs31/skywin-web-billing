@@ -1,4 +1,5 @@
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { fieldPrices } from "@/lib/field-price";
 import { db } from "@/db";
 import {
   fieldCategories,
@@ -331,8 +332,11 @@ export async function getFieldProductDetail(productId: number) {
       gstRate: products.gstRate,
       hsnCode: products.hsnCode,
       stockQty: products.stockQty,
+      listed: sql<boolean>`${fieldListedProducts.productId} is not null`,
+      fieldPrice: fieldListedProducts.fieldPrice,
     })
     .from(products)
+    .leftJoin(fieldListedProducts, eq(fieldListedProducts.productId, products.id))
     .where(eq(products.id, productId))
     .limit(1);
   if (!product) return null;
@@ -438,11 +442,13 @@ export async function publicFieldProductDetail(productId: number) {
   const found = await getFieldProductDetail(productId);
   if (!found) return null;
   const { product, detail } = found;
+  // The app's own price (Field dashboard), not billing's; billing's only if none is set.
+  const appPrice = (await fieldPrices([product.id])).get(product.id);
   return {
     productId: product.id,
     name: detail.displayName || product.name,
     sku: product.sku,
-    price: Number(product.saleRate),
+    price: appPrice ?? Number(product.saleRate),
     images: detail.images,
     brochureUrl: detail.brochureUrl || null,
     activeIngredient: detail.activeIngredient,

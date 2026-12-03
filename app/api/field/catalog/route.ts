@@ -1,7 +1,5 @@
 import { NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { fieldListedProducts } from "@/db/schema";
+import { appVisibleProductIds } from "@/lib/field-listed";
 import { verifyFieldApiKey } from "@/lib/api-auth";
 import { fieldJson, fieldOptions } from "@/lib/field-cors";
 import { getFieldCatalogTree } from "@/lib/queries/field-catalog";
@@ -19,20 +17,18 @@ export async function GET(req: NextRequest) {
   }
   try {
     const categories = await getFieldCatalogTree();
-    // Only products switched on for the app (Product details → In app).
-    const allowedRows = await db
-      .select({ productId: fieldListedProducts.productId })
-      .from(fieldListedProducts)
-      .where(eq(fieldListedProducts.appVisible, true));
+    // Only products the app shows (Product details → In app, and not only in hidden categories).
+    const allowedRows = await appVisibleProductIds();
     const allowed = new Set(allowedRows.map((row) => row.productId));
     return fieldJson({
-      categories: categories.map((category) => ({
+      // Hidden categories and subcategories (Catalog → Show in app) are left out.
+      categories: categories.filter((category) => !category.hidden).map((category) => ({
         id: category.slug,
         title: category.title,
         queries: category.queries,
         iconKey: category.iconKey,
         iconUri: category.iconUri,
-        subs: category.subs.map((sub) => ({
+        subs: category.subs.filter((sub) => !sub.hidden).map((sub) => ({
           id: sub.slug,
           title: sub.title,
           queries: sub.queries,

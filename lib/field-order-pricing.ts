@@ -1,8 +1,8 @@
 /**
  * Field orders are priced by the server, not by the phone.
  *
- * The app shows the same prices the server sends (`/api/field/product-batches`), so a fair
- * client rate is either the billing rate or, for products on offer, the discounted sale rate.
+ * The app shows the same prices the server sends (`/api/field/product-batches`), which are the
+ * Field app prices (lib/field-price.ts), not billing's. A fair client rate is either that rate or, for products on offer, the discounted sale rate.
  * Anything below the lower of those two is replaced with the billing rate, and the order's
  * minimum total is what the Razorpay payment must cover.
  */
@@ -11,6 +11,7 @@ import { db } from "@/db";
 import { customers } from "@/db/schema";
 import { getBatchBillingRate, inclusiveSalePrice } from "@/lib/gst";
 import { listProductBatchesByIds, type ProductBatchSearchResult } from "@/lib/queries/products";
+import { withFieldPrices } from "@/lib/field-price";
 
 export type FieldLineIn = {
   productId: number;
@@ -64,7 +65,7 @@ export async function priceFieldLines(lines: FieldLineIn[]) {
     .filter((l) => Number.isInteger(l.productId) && l.productId > 0);
   if (!clean.length) throw new Error("No items provided");
 
-  const rows = await listProductBatchesByIds(clean.map((l) => l.productId));
+  const rows = await withFieldPrices(await listProductBatchesByIds(clean.map((l) => l.productId)));
   let minimumTotal = 0;
   const priced: PricedFieldLine[] = clean.map((line) => {
     const forProduct = rows.filter((r) => r.productId === line.productId);

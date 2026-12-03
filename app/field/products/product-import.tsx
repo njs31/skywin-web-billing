@@ -88,7 +88,7 @@ export function ProductImportDialog({ onClose, onDone }: { onClose: () => void; 
         HSN: "38089199",
         "GST %": 18,
         MRP: 650,
-        "Sale rate": 590,
+        "App price": 590,
         "Purchase rate": 480,
         Stock: 10,
         Unit: "pcs",

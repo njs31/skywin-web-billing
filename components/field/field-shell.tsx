@@ -18,7 +18,7 @@ import {
   UserX,
   Users,
   X,
-  Megaphone, Images, Truck, TicketPercent, Layers, PhoneCall } from "lucide-react";
+  Megaphone, Images, Truck, TicketPercent, ShoppingBasket, PhoneCall } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldText } from "@/lib/field-i18n";
 import { LangToggle, useFieldText } from "@/components/field/lang";
@@ -31,7 +31,7 @@ const NAV: NavItem[] = [
   { href: "/field/banners", key: "banners", icon: Images },
   { href: "/field/delivery", key: "delivery", icon: Truck },
   { href: "/field/coupons", key: "coupons", icon: TicketPercent },
-  { href: "/field/variants", key: "variants", icon: Layers },
+  { href: "/field/related", key: "related", icon: ShoppingBasket },
   { href: "/field/products", key: "products", icon: FileText },
   { href: "/field/farmers", key: "farmers", icon: Leaf },
   { href: "/field/recommendations", key: "recommendations", icon: Sparkles },

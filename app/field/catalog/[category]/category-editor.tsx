@@ -15,12 +15,14 @@ import {
   saveFieldSubcategory,
   searchBillingProducts,
   setFieldCategoryIcon,
+  setFieldCategoryHidden,
+  setFieldSubcategoryHidden,
   setFieldSubcategoryIcon,
   unpinProductFromSub,
 } from "@/lib/actions/field";
 import { cn, formatCurrency } from "@/lib/utils";
 import { ArrowDown, ArrowUp, ChevronsUp, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { Badge, Notice, PageHeader, buttonClass, inputClass, labelClass, tableClass, tdClass, thClass, theadClass, trClass } from "@/components/field/kit";
+import { Badge, Notice, PageHeader, Switch, buttonClass, inputClass, labelClass, tableClass, tdClass, thClass, theadClass, trClass } from "@/components/field/kit";
 import { useFieldText } from "@/components/field/lang";
 import { IconPicker } from "@/components/field/icon-picker";
 import { fmt, plural } from "@/lib/field-i18n";
@@ -166,6 +168,22 @@ export function CategoryEditor({
       {notice && !error ? <Notice>{notice}</Notice> : null}
 
       <section className="flex flex-col gap-2 rounded-2xl border border-[#1E3317]/10 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#1E3317]">
+            {c.showInApp}
+            {category.hidden ? <Badge tone="amber">{c.hiddenInApp}</Badge> : null}
+          </h2>
+          {category.hidden ? <p className="text-xs text-[#5E6B62]">{c.hiddenCategoryHelp}</p> : null}
+        </div>
+        <Switch
+          checked={!category.hidden}
+          label={c.showInApp}
+          disabled={pending}
+          onChange={(show) => run(() => setFieldCategoryHidden(category.id, !show), show ? c.shownSaved : c.hiddenSaved)}
+        />
+      </section>
+
+      <section className="flex flex-col gap-2 rounded-2xl border border-[#1E3317]/10 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-sm font-bold text-[#1E3317]">{c.categoryIcon}</h2>
           <p className="text-xs text-[#5E6B62]">{c.iconHelp}</p>
@@ -307,7 +325,7 @@ export function CategoryEditor({
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={sub.iconUri} alt="" className="h-5 w-5 shrink-0 rounded object-contain" />
                       ) : null}
-                      <span className="truncate">{sub.title}</span>
+                      <span className={cn("truncate", sub.hidden && "line-through opacity-70")}>{sub.title}</span>
                     </span>
                     <span className={cn("rounded-full px-2 text-xs tabular-nums", on ? "bg-[#C6E26A] text-[#1E3317]" : "bg-[#EDF2E7] text-[#3E5E2F]")}>
                       {sub.productIds.length}
@@ -438,7 +456,14 @@ export function CategoryEditor({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Switch
+                      checked={!active.hidden}
+                      label={c.showInApp}
+                      showLabel
+                      disabled={pending}
+                      onChange={(show) => run(() => setFieldSubcategoryHidden(active.id, !show), show ? c.shownSaved : c.hiddenSaved)}
+                    />
                     {category.subs.length > 1 ? (
                       <>
                         <button

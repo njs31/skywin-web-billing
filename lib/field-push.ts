@@ -179,6 +179,12 @@ const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 // ---- Messages ------------------------------------------------------------------------------
 
 export const pushCopy = {
+  backInStock(productId: number, name: string): Bilingual {
+    return {
+      en: { title: "Back in stock", body: `${name} is available again. Tap to order.`, url: `/item/${productId}`, channel: "advice" },
+      ta: { title: "மீண்டும் இருப்பில்", body: `${name} மீண்டும் கிடைக்கிறது. ஆர்டர் செய்ய தொடவும்.`, url: `/item/${productId}`, channel: "advice" },
+    };
+  },
   orderPlacedForFarmer(orderId: string, amount: number): Bilingual {
     return {
       en: {
