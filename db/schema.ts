@@ -14,6 +14,7 @@ import {
   customType,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
+import type { CropPest, SpraySection } from "../lib/field-crop-calendar-rules";
 
 export const paymentTypeEnum = pgEnum("payment_type", ["credit", "cash"]);
 export const paymentModeEnum = pgEnum("payment_mode", [
@@ -1131,6 +1132,56 @@ export const fieldBanners = pgTable(
   })
 );
 export type FieldBanner = typeof fieldBanners.$inferSelect;
+
+/**
+ * Crop Calendar in the Field app (Raja, 3 Dec 2026): crops, each with its stages (pests and
+ * diseases kept inside the stage) and its Spray guide. Managed on the Field dashboard.
+ */
+export const fieldCrops = pgTable("field_crops", {
+  id: serial("id").primaryKey(),
+  /** Address in the app, e.g. "rice". Never changes once made. */
+  slug: text("slug").notNull().unique(),
+  nameEn: text("name_en").notNull(),
+  nameTa: text("name_ta").default("").notNull(),
+  imageUrl: text("image_url"),
+  sprayGuide: jsonb("spray_guide").$type<SpraySection[]>().default([]).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  active: boolean("active").default(true).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  sprayUpdatedAt: timestamp("spray_updated_at").defaultNow().notNull(),
+  updatedBy: text("updated_by"),
+});
+export type FieldCrop = typeof fieldCrops.$inferSelect;
+
+export const fieldCropStages = pgTable(
+  "field_crop_stages",
+  {
+    id: serial("id").primaryKey(),
+    cropId: integer("crop_id")
+      .notNull()
+      .references(() => fieldCrops.id, { onDelete: "cascade" }),
+    /** Address in the app, e.g. "01-nursery". Never changes once made. */
+    key: text("key").notNull(),
+    nameEn: text("name_en").notNull(),
+    nameTa: text("name_ta").default("").notNull(),
+    windowEn: text("window_en").default("").notNull(),
+    windowTa: text("window_ta").default("").notNull(),
+    bodyEn: jsonb("body_en").$type<string[]>().default([]).notNull(),
+    bodyTa: jsonb("body_ta").$type<string[]>().default([]).notNull(),
+    imageUrl: text("image_url"),
+    pestsTitleEn: text("pests_title_en").default("").notNull(),
+    pestsTitleTa: text("pests_title_ta").default("").notNull(),
+    pests: jsonb("pests").$type<CropPest[]>().default([]).notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    active: boolean("active").default(true).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by"),
+  },
+  (table) => ({
+    cropKeyUnique: uniqueIndex("field_crop_stages_crop_key_unique").on(table.cropId, table.key),
+  })
+);
+export type FieldCropStage = typeof fieldCropStages.$inferSelect;
 
 /** Order push notifications history for mobile app */
 /**
