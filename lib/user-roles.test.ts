@@ -10,6 +10,7 @@ import {
   roleLabel,
   salesManagerMayOpen,
   validateRoleChange,
+  canSignInAsFieldOfficer,
 } from "./user-roles";
 
 describe("validateRoleChange", () => {
@@ -210,6 +211,17 @@ describe("SkyWin Field dashboard access", () => {
     assert.equal(canManageField("manager"), true);
     for (const role of ["store_manager", "cashier", "dealer", "sales_officer", "sales_manager", "", null, undefined]) {
       assert.equal(canManageField(role as string | null | undefined), false, String(role));
+    }
+  });
+});
+
+describe("SkyWin Field phone app officer sign-in", () => {
+  it("lets field officers and sales officers sign in, not dealers or managers", () => {
+    for (const role of ["sales_officer", "sales_manager", "admin", "regional_manager", "cashier", "store_manager"]) {
+      assert.equal(canSignInAsFieldOfficer(role), true, role);
+    }
+    for (const role of ["dealer", "manager", "", null, undefined]) {
+      assert.equal(canSignInAsFieldOfficer(role), false, String(role));
     }
   });
 });

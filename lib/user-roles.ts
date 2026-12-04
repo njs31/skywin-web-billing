@@ -32,6 +32,8 @@ export const FIELD_OFFICER_ROLES = [
   "admin",
   "regional_manager",
   "sales_officer",
+  // Sales officers also sign in to the phone app as officers (launch, 5 Dec 2026).
+  "sales_manager",
   "store_manager",
   "cashier",
 ] as const satisfies readonly UserRole[];
@@ -78,7 +80,7 @@ export function canManageField(role: string | undefined | null) {
   return role === "admin" || role === "regional_manager" || role === "manager";
 }
 
-/** Web login for the sales officer who manages field officers. Not a phone-app role. */
+/** The sales officer who manages field officers (web team pages; may also use the phone app). */
 export function isSalesManager(role: string | null | undefined) {
   return role === "sales_manager";
 }
