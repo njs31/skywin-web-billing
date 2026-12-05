@@ -33,7 +33,8 @@ export async function POST(req: NextRequest) {
     rateLimited(`otp-verify:${phone}`, 8, 10 * 60 * 1000) ||
     // A daily cap per number keeps guessing a 6-digit code impractical over days, too.
     rateLimited(`otp-verify-day:${phone}`, 30, 24 * 60 * 60 * 1000) ||
-    rateLimited(`otp-verify-ip:${clientIp(req)}`, 40, 10 * 60 * 1000)
+    // Per network: high, because many officers or farmers can share one Wi-Fi or mobile address.
+    rateLimited(`otp-verify-ip:${clientIp(req)}`, 400, 10 * 60 * 1000)
   ) {
     return fieldJson({ error: "Too many tries. Wait 10 minutes and request a new code." }, 429);
   }

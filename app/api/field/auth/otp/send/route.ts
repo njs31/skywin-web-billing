@@ -21,7 +21,8 @@ export const dynamic = "force-dynamic";
 
 const WINDOW_MS = 10 * 60 * 1000;
 const PHONE_MAX = 4;
-const IP_MAX = 100;
+// Launch day (5 Dec 2026): a hall of officers shares one Wi-Fi address, so the per-network cap is high.
+const IP_MAX = 500;
 
 function tooMany(waitMs: number, from: "phone" | "network" = "phone") {
   const retryAfter = Math.max(1, Math.ceil(waitMs / 1000));
